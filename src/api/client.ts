@@ -1,0 +1,86 @@
+import axios from 'axios'
+import type { ConfigResp, DataSetSpec, QueryResp, SourceSpec, Spec } from '../types'
+
+const LS_BASE = 'datastore.baseURL'
+const LS_TOKEN = 'datastore.token'
+
+export interface ConnState {
+  baseURL: string
+  token: string
+}
+
+export function loadConn(): ConnState {
+  return {
+    baseURL: localStorage.getItem(LS_BASE) || 'http://localhost:8099',
+    token: localStorage.getItem(LS_TOKEN) || '',
+  }
+}
+
+export function saveConn(baseURL: string, token: string) {
+  localStorage.setItem(LS_BASE, baseURL.replace(/\/+$/, ''))
+  localStorage.setItem(LS_TOKEN, token)
+}
+
+// 每次请求都从 localStorage 读取，切换服务地址后无需重建实例。
+const http = axios.create({ timeout: 30000 })
+
+http.interceptors.request.use((cfg) => {
+  const c = loadConn()
+  cfg.baseURL = c.baseURL
+  if (c.token) cfg.headers.Authorization = `Bearer ${c.token}`
+  return cfg
+})
+
+/** 把后端错误转成一句人话。 */
+export function errMsg(e: any): string {
+  const d = e?.response?.data
+  if (d?.error) return d.error
+  if (e?.code === 'ECONNABORTED') return '请求超时（后端未响应）'
+  if (e?.message === 'Network Error') return '网络不通：检查服务地址、CORS 与后端是否启动'
+  return e?.message || '请求失败'
+}
+
+/** 剪贴板：http 非 localhost 时 navigator.clipboard 不存在，回退到 textarea。 */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+  } catch {
+    /* fallthrough */
+  }
+  try {
+    const ta = document.createElement('textarea')
+    ta.value = text
+    ta.style.position = 'fixed'
+    ta.style.opacity = '0'
+    document.body.appendChild(ta)
+    ta.select()
+    const ok = document.execCommand('copy')
+    document.body.removeChild(ta)
+    return ok
+  } catch {
+    return false
+  }
+}
+
+export const api = {
+  health: () => http.get<{ ok: boolean; rev: number }>('/healthz'),
+  config: () => http.get<ConfigResp>('/config'),
+  configWithSecrets: () => http.get<ConfigResp>('/config?secrets=1'),
+  putConfig: (spec: Spec, mode: 'merge' | 'replace') => http.put(`/config?mode=${mode}`, spec),
+
+  sources: () => http.get<{ sources: SourceSpec[] }>('/sources'),
+  putSource: (s: SourceSpec) => http.put('/sources', s),
+  delSource: (name: string) => http.delete(`/sources/${encodeURIComponent(name)}`),
+
+  datasets: () => http.get<{ datasets: DataSetSpec[] }>('/datasets'),
+  putDataSet: (d: DataSetSpec) => http.put('/datasets', d),
+  delDataSet: (name: string) => http.delete(`/datasets/${encodeURIComponent(name)}`),
+
+  query: (name: string, params: Record<string, any>, limit: number) =>
+    http.post<QueryResp>(`/datasets/${encodeURIComponent(name)}/query`, { params, limit }),
+}
+
+export default http

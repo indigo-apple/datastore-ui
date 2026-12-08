@@ -1,0 +1,448 @@
+<script setup lang="ts">
+import { computed, reactive, ref, watch } from 'vue'
+import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
+import { api, errMsg } from '../api/client'
+import { KINDS, KIND_LABELS } from '../types'
+import type { DataSetSpec, SourceSpec } from '../types'
+
+const props = defineProps<{
+  modelValue: boolean
+  dataset: DataSetSpec | null
+  sources: SourceSpec[]
+}>()
+const emit = defineEmits<{ (e: 'update:modelValue', v: boolean): void; (e: 'saved'): void }>()
+
+const formRef = ref<FormInstance>()
+const saving = ref(false)
+const tab = ref('basic')
+const isEdit = computed(() => !!props.dataset)
+
+// 提示文案放在脚本里，避免模板中的 {{ }} 被当成插值。
+const HINT_SQL =
+  '可选条件写 {{if .status}} ... AND status = :status {{end}}；:name 会被自动发现成参数；' +
+  '排序用 {{order .sort}} + 下方白名单；数字 0 需要 {{if hasKey . "limit"}}。'
+const HINT_HTTP =
+  '路径里的 {id} 会取同名参数；Query 模板中缺值的键值对整对省略。' +
+  '列的 JSON 路径在「列定义」里填（如 user.id）。'
+const HINT_PAGER =
+  '游标分页：从响应 cursor_field 取下一页游标，空值结束；偏移/页码分页：返回条数不足一页即结束。' +
+  'limit_param 同时决定每页条数。'
+
+
+const blank = () => ({
+  name: '',
+  source: '',
+  kind: 'sql',
+  sql: '',
+  strict_params: false,
+  method: 'GET',
+  path: '',
+  records_path: '',
+  query_tpl: '',
+  pager: {
+    mode: 'none',
+    cursor_field: '',
+    cursor_param: '',
+    offset_param: '',
+    page_param: '',
+    limit_param: '',
+    max_pages: 100,
+  },
+  columns: [{ name: '', kind: 'any', path: '' }] as { name: string; kind: string; path: string }[],
+  params: [
+    { name: '', kind: 'string', required: false, def: '', enum: '', min: null as number | null, max: null as number | null },
+  ],
+  sort: [{ k: '', v: '' }] as { k: string; v: string }[],
+  max_rows: 10000,
+  timeout: '10s',
+  overrun: 'truncate',
+})
+
+const form = reactive(blank())
+
+const rules: FormRules = {
+  name: [
+    { required: true, message: '请填写数据集名称', trigger: 'blur' },
+    { pattern: /^[A-Za-z0-9_.-]{1,64}$/, message: '只允许字母、数字、下划线、点、短横线', trigger: 'blur' },
+  ],
+  source: [{ required: true, message: '请选择数据源', trigger: 'change' }],
+}
+
+watch(
+  () => props.modelValue,
+  (open) => {
+    if (!open) return
+    Object.assign(form, blank())
+    tab.value = 'basic'
+    const d = props.dataset
+    if (d) {
+      form.name = d.name
+      form.source = d.source
+      form.kind = (d.kind || (d.sql ? 'sql' : 'http')).toLowerCase()
+      form.sql = d.sql || ''
+      form.strict_params = !!d.strict_params
+      form.method = d.method || 'GET'
+      form.path = d.path || ''
+      form.records_path = d.records_path || ''
+      form.query_tpl = d.query_tpl || ''
+      if (d.pager) {
+        Object.assign(form.pager, {
+          mode: d.pager.mode || 'none',
+          cursor_field: d.pager.cursor_field || '',
+          cursor_param: d.pager.cursor_param || '',
+          offset_param: d.pager.offset_param || '',
+          page_param: d.pager.page_param || '',
+          limit_param: d.pager.limit_param || '',
+          max_pages: d.pager.max_pages || 100,
+        })
+      }
+      form.columns = (d.columns || []).map((c) => ({ name: c.name, kind: c.kind || 'any', path: c.path || '' }))
+      form.params = (d.params || []).map((p) => ({
+        name: p.name,
+        kind: p.kind || 'any',
+        required: !!p.required,
+        def: p.default === undefined || p.default === null ? '' : String(p.default),
+        enum: (p.enum || []).join(','),
+        min: p.min ?? null,
+        max: p.max ?? null,
+      }))
+      form.sort = Object.entries(d.sort_whitelist || {}).map(([k, v]) => ({ k, v }))
+      form.max_rows = d.max_rows || 10000
+      form.timeout = d.timeout || '10s'
+      form.overrun = d.overrun || 'truncate'
+    } else if (props.sources.length) {
+      form.source = props.sources[0].name
+    }
+    if (!form.columns.length) form.columns = [{ name: '', kind: 'any', path: '' }]
+    if (!form.params.length) form.params = [{ name: '', kind: 'string', required: false, def: '', enum: '', min: null, max: null }]
+    if (!form.sort.length) form.sort = [{ k: '', v: '' }]
+  },
+)
+
+function addColumn() {
+  form.columns.push({ name: '', kind: 'any', path: '' })
+}
+function addParam() {
+  form.params.push({ name: '', kind: 'string', required: false, def: '', enum: '', min: null, max: null })
+}
+function addSort() {
+  form.sort.push({ k: '', v: '' })
+}
+
+/** 默认值按类型转换：int64/float64 → number，bool → true/false，其余原样。 */
+function convDefault(kind: string, raw: string): any {
+  const s = raw.trim()
+  if (s === '') return undefined
+  if (kind === 'int64' || kind === 'float64') {
+    const n = Number(s)
+    if (!Number.isNaN(n)) return n
+  }
+  if (kind === 'bool') {
+    if (s === 'true') return true
+    if (s === 'false') return false
+  }
+  if (kind === 'json') {
+    try {
+      return JSON.parse(s)
+    } catch {
+      return s
+    }
+  }
+  return s
+}
+
+function buildPayload(): DataSetSpec | null {
+  const name = form.name.trim()
+  if (!name) return null
+  if (!form.source) {
+    ElMessage.warning('请选择数据源')
+    return null
+  }
+  const columns = form.columns.filter((c) => c.name.trim()).map((c) => ({
+    name: c.name.trim(),
+    kind: c.kind || 'any',
+    path: c.path.trim() || undefined,
+  }))
+  if (!columns.length) {
+    ElMessage.warning('至少声明一列（列定义标签页）')
+    tab.value = 'columns'
+    return null
+  }
+  if (form.kind === 'sql' && !form.sql.trim()) {
+    ElMessage.warning('SQL 不能为空')
+    return null
+  }
+  if (form.kind === 'http' && !form.path.trim()) {
+    ElMessage.warning('HTTP 路径不能为空')
+    return null
+  }
+
+  const params = form.params
+    .filter((p) => p.name.trim())
+    .map((p) => ({
+      name: p.name.trim(),
+      kind: p.kind || 'any',
+      required: !!p.required,
+      default: convDefault(p.kind, p.def),
+      enum: p.enum
+        .split(',')
+        .map((x) => x.trim())
+        .filter(Boolean),
+      min: p.min ?? undefined,
+      max: p.max ?? undefined,
+    }))
+
+  const payload: DataSetSpec = {
+    name,
+    source: form.source,
+    kind: form.kind,
+    columns,
+    params: params.length ? params : undefined,
+    max_rows: Number(form.max_rows) || undefined,
+    timeout: form.timeout.trim() || undefined,
+    overrun: form.overrun,
+  }
+  if (form.kind === 'sql') {
+    payload.sql = form.sql
+    payload.strict_params = form.strict_params
+    const whitelist: Record<string, string> = {}
+    for (const s of form.sort) {
+      if (s.k.trim() && s.v.trim()) whitelist[s.k.trim()] = s.v.trim()
+    }
+    payload.sort_whitelist = Object.keys(whitelist).length ? whitelist : undefined
+  } else {
+    payload.method = form.method
+    payload.path = form.path.trim()
+    payload.records_path = form.records_path.trim() || undefined
+    payload.query_tpl = form.query_tpl.trim() || undefined
+    if (form.pager.mode !== 'none') {
+      payload.pager = {
+        mode: form.pager.mode,
+        cursor_field: form.pager.mode === 'cursor' ? form.pager.cursor_field.trim() : undefined,
+        cursor_param: form.pager.mode === 'cursor' ? form.pager.cursor_param.trim() : undefined,
+        offset_param: form.pager.mode === 'offset' ? form.pager.offset_param.trim() : undefined,
+        page_param: form.pager.mode === 'page' ? form.pager.page_param.trim() : undefined,
+        limit_param: form.pager.mode !== 'cursor' || form.pager.limit_param ? form.pager.limit_param.trim() : undefined,
+        max_pages: Number(form.pager.max_pages) || undefined,
+      }
+    }
+  }
+  return payload
+}
+
+async function save() {
+  const ok = await formRef.value?.validate().catch(() => false)
+  if (!ok) return
+  const payload = buildPayload()
+  if (!payload) return
+  saving.value = true
+  try {
+    await api.putDataSet(payload)
+    ElMessage.success(isEdit.value ? '已更新（热生效）' : '已创建（热生效）')
+    emit('saved')
+    emit('update:modelValue', false)
+  } catch (e: any) {
+    ElMessage.error('保存失败：' + errMsg(e))
+  } finally {
+    saving.value = false
+  }
+}
+</script>
+
+<template>
+  <el-dialog
+    :model-value="modelValue"
+    :title="isEdit ? `编辑数据集 · ${form.name}` : '新建数据集'"
+    width="900px"
+    top="5vh"
+    destroy-on-close
+    @update:model-value="emit('update:modelValue', $event)"
+  >
+    <el-tabs v-model="tab" class="dialog-tabs">
+      <el-tab-pane label="基本" name="basic">
+        <el-form ref="formRef" :model="form" :rules="rules" label-width="120px" @submit.prevent>
+          <el-form-item label="名称" prop="name">
+            <el-input v-model="form.name" :disabled="isEdit" placeholder="如 crm.orders" style="max-width: 280px" />
+          </el-form-item>
+          <el-form-item label="数据源" prop="source">
+            <el-select v-model="form.source" :disabled="isEdit" placeholder="选择数据源" style="width: 280px">
+              <el-option v-for="s in sources" :key="s.name" :label="`${s.name}（${s.type}）`" :value="s.name" />
+            </el-select>
+            <span v-if="!sources.length" class="muted" style="margin-left: 10px; font-size: 12px">
+              还没有数据源，请先去「数据源」页面添加
+            </span>
+          </el-form-item>
+          <el-form-item label="取数方式">
+            <el-radio-group v-model="form.kind" :disabled="isEdit">
+              <el-radio-button value="sql">SQL</el-radio-button>
+              <el-radio-button value="http">HTTP / JSON</el-radio-button>
+            </el-radio-group>
+          </el-form-item>
+
+          <template v-if="form.kind === 'sql'">
+            <el-form-item label="SQL 模板">
+              <el-input v-model="form.sql" type="textarea" :rows="12" class="sql-input" />
+            </el-form-item>
+            <div class="hint" style="margin-left: 120px" v-text="HINT_SQL"></div>
+            <el-form-item label="排序白名单">
+              <div style="width: 100%">
+                <div v-for="(s, i) in form.sort" :key="i" class="kv-row">
+                  <el-input v-model="s.k" placeholder="参数值，如 newest" style="width: 220px" />
+                  <el-input v-model="s.v" placeholder="SQL 片段，如 created_at DESC" style="width: 320px" />
+                  <el-button text type="danger" @click="form.sort.splice(i, 1)">删除</el-button>
+                </div>
+                <el-button text type="primary" @click="addSort"><el-icon><Plus /></el-icon>&nbsp;添加排序键</el-button>
+              </div>
+            </el-form-item>
+            <el-form-item label="严格参数">
+              <el-switch v-model="form.strict_params" />
+              <span class="muted" style="margin-left: 10px; font-size: 12px">
+                开启后传入未声明的参数会报错（默认忽略）
+              </span>
+            </el-form-item>
+          </template>
+
+          <template v-else>
+            <el-form-item label="方法与路径">
+              <el-select v-model="form.method" style="width: 110px">
+                <el-option v-for="m in ['GET', 'POST']" :key="m" :label="m" :value="m" />
+              </el-select>
+              <el-input v-model="form.path" placeholder="/v2/products" style="margin-left: 10px" />
+            </el-form-item>
+            <el-form-item label="记录路径">
+              <el-input v-model="form.records_path" placeholder="如 data.items（留空表示响应根即数组）" />
+            </el-form-item>
+            <el-form-item label="Query 模板">
+              <el-input v-model="form.query_tpl" placeholder="如 status={status}&cursor={cursor}" class="sql-input" />
+            </el-form-item>
+            <div class="hint" style="margin-left: 120px" v-text="HINT_HTTP"></div>
+          </template>
+
+          <el-form-item label="最大行数">
+            <el-input-number v-model="form.max_rows" :min="1" :max="1000000" :step="100" />
+            <el-select v-model="form.overrun" style="width: 140px; margin-left: 10px">
+              <el-option label="超出截断" value="truncate" />
+              <el-option label="超出报错" value="error" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="查询超时">
+            <el-input v-model="form.timeout" placeholder="如 10s" style="max-width: 160px" />
+          </el-form-item>
+        </el-form>
+      </el-tab-pane>
+
+      <el-tab-pane label="列定义" name="columns">
+        <div class="hint">
+          列声明是必须的：结果会按这里的类型转换。<code>decimal</code> 保留字符串精度，<code>time</code> 解析成时间。
+          HTTP 数据源可以把 JSON 里的嵌套字段映射成扁平列。
+        </div>
+        <el-table :data="form.columns" size="small">
+          <el-table-column label="列名">
+            <template #default="{ row }"><el-input v-model="row.name" placeholder="id" /></template>
+          </el-table-column>
+          <el-table-column label="类型" width="210">
+            <template #default="{ row }">
+              <el-select v-model="row.kind">
+                <el-option v-for="k in KINDS" :key="k" :label="KIND_LABELS[k]" :value="k" />
+              </el-select>
+            </template>
+          </el-table-column>
+          <el-table-column label="JSON 路径（仅 HTTP）" width="260">
+            <template #default="{ row }"><el-input v-model="row.path" placeholder="默认同列名" /></template>
+          </el-table-column>
+          <el-table-column width="70" align="right">
+            <template #default="{ $index }">
+              <el-button text type="danger" @click="form.columns.splice($index, 1)">删</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+        <el-button text type="primary" style="margin-top: 8px" @click="addColumn">
+          <el-icon><Plus /></el-icon>&nbsp;添加列
+        </el-button>
+      </el-tab-pane>
+
+      <el-tab-pane label="参数" name="params">
+        <div class="hint">
+          参数不声明也能用（SQL 里的 <code>:name</code> 会自动发现）。这里声明是为了校验、默认值和文档。
+          默认值会按类型转换；枚举用英文逗号分隔。
+        </div>
+        <el-table :data="form.params" size="small">
+          <el-table-column label="参数名" width="150">
+            <template #default="{ row }"><el-input v-model="row.name" placeholder="status" /></template>
+          </el-table-column>
+          <el-table-column label="类型" width="150">
+            <template #default="{ row }">
+              <el-select v-model="row.kind">
+                <el-option v-for="k in KINDS" :key="k" :label="k" :value="k" />
+              </el-select>
+            </template>
+          </el-table-column>
+          <el-table-column label="必填" width="70" align="center">
+            <template #default="{ row }"><el-switch v-model="row.required" /></template>
+          </el-table-column>
+          <el-table-column label="默认值" width="120">
+            <template #default="{ row }"><el-input v-model="row.def" placeholder="—" /></template>
+          </el-table-column>
+          <el-table-column label="枚举（逗号分隔）">
+            <template #default="{ row }"><el-input v-model="row.enum" placeholder="paid,pending" /></template>
+          </el-table-column>
+          <el-table-column label="最小/最大" width="180">
+            <template #default="{ row }">
+              <div style="display: flex; gap: 6px">
+                <el-input-number v-model="row.min" :controls="false" placeholder="min" style="width: 80px" />
+                <el-input-number v-model="row.max" :controls="false" placeholder="max" style="width: 80px" />
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column width="70" align="right">
+            <template #default="{ $index }">
+              <el-button text type="danger" @click="form.params.splice($index, 1)">删</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+        <el-button text type="primary" style="margin-top: 8px" @click="addParam">
+          <el-icon><Plus /></el-icon>&nbsp;添加参数
+        </el-button>
+      </el-tab-pane>
+
+      <el-tab-pane v-if="form.kind === 'http'" label="分页" name="pager">
+        <div class="hint" v-text="HINT_PAGER"></div>
+        <el-form label-width="130px">
+          <el-form-item label="分页方式">
+            <el-radio-group v-model="form.pager.mode">
+              <el-radio-button value="none">不分页</el-radio-button>
+              <el-radio-button value="cursor">游标</el-radio-button>
+              <el-radio-button value="offset">偏移</el-radio-button>
+              <el-radio-button value="page">页码</el-radio-button>
+            </el-radio-group>
+          </el-form-item>
+          <template v-if="form.pager.mode === 'cursor'">
+            <el-form-item label="响应游标字段">
+              <el-input v-model="form.pager.cursor_field" placeholder="如 data.next" style="max-width: 260px" />
+            </el-form-item>
+            <el-form-item label="请求游标参数">
+              <el-input v-model="form.pager.cursor_param" placeholder="如 cursor" style="max-width: 260px" />
+            </el-form-item>
+          </template>
+          <el-form-item v-if="form.pager.mode === 'offset'" label="偏移参数">
+            <el-input v-model="form.pager.offset_param" placeholder="如 offset" style="max-width: 260px" />
+          </el-form-item>
+          <el-form-item v-if="form.pager.mode === 'page'" label="页码参数">
+            <el-input v-model="form.pager.page_param" placeholder="如 page" style="max-width: 260px" />
+          </el-form-item>
+          <el-form-item v-if="form.pager.mode !== 'none'" label="每页条数参数">
+            <el-input v-model="form.pager.limit_param" placeholder="如 limit" style="max-width: 260px" />
+          </el-form-item>
+          <el-form-item v-if="form.pager.mode !== 'none'" label="最多翻页数">
+            <el-input-number v-model="form.pager.max_pages" :min="1" :max="1000" />
+          </el-form-item>
+        </el-form>
+      </el-tab-pane>
+    </el-tabs>
+
+    <template #footer>
+      <el-button @click="emit('update:modelValue', false)">取消</el-button>
+      <el-button type="primary" :loading="saving" @click="save">保存</el-button>
+    </template>
+  </el-dialog>
+</template>
