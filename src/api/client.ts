@@ -23,7 +23,17 @@ export function loadConn(): ConnState {
   const auto = isLocal ? 'http://localhost:8099' : `${location.origin}/ds`
   const saved = localStorage.getItem(LS_BASE) || ''
   // 本机存的 localhost 地址换了域名访问后不可用，直接退回自动值
-  const baseURL = saved && !(isLocal === false && /localhost|127\.0\.0\.1/.test(saved)) ? saved : auto
+  let usable = saved && !(isLocal === false && /localhost|127\.0\.0\.1/.test(saved))
+  // 换端口/换入口访问时（5199 → 8086/dsui）旧地址会连不上，同主机不同端口一律用当前同源 /ds
+  if (usable) {
+    try {
+      const u = new URL(saved)
+      if (u.hostname === location.hostname && u.port !== location.port) usable = false
+    } catch {
+      usable = false
+    }
+  }
+  const baseURL = usable ? saved : auto
   return {
     baseURL,
     token: localStorage.getItem(LS_TOKEN) || '',

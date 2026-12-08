@@ -16,6 +16,8 @@ const proxy = {
 
 export default defineConfig({
   plugins: [vue()],
+  // 相对路径：产物既能放在站点根（5199），也能挂在别的服务的子路径（/dsui/）
+  base: './',
   server: { host: '0.0.0.0', port: 5199, allowedHosts, proxy },
   preview: { host: '0.0.0.0', port: 5199, allowedHosts, proxy },
   build: {
