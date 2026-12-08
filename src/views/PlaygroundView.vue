@@ -136,6 +136,13 @@ function onKeydown(e: KeyboardEvent) {
       <h2 style="font-size: 15px">结果</h2>
       <div>
         <el-tag size="small" type="success" effect="plain">{{ res.count }} 行</el-tag>
+        <el-tag v-if="res.total !== null && res.total !== undefined" size="small" effect="plain" style="margin-left: 8px">
+          共 {{ res.total }} 条
+        </el-tag>
+        <el-tag v-if="res.limit" size="small" effect="plain" style="margin-left: 8px">
+          第 {{ Math.floor((res.offset || 0) / res.limit) + 1 }} 页 · 每页 {{ res.limit }}
+        </el-tag>
+        <el-tag v-if="res.has_more" size="small" type="primary" effect="plain" style="margin-left: 8px">还有下一页</el-tag>
         <el-tag size="small" type="info" effect="plain" style="margin-left: 8px">{{ res.elapsed_ms }} ms</el-tag>
         <el-tag v-if="res.truncated" size="small" type="warning" effect="plain" style="margin-left: 8px">
           已截断

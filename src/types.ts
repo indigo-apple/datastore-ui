@@ -75,6 +75,17 @@ export interface NestSpec {
   fields: NestField[]
 }
 
+/** SQL 分页与总数统计 */
+export interface PagingSpec {
+  mode?: string // none | auto | sql
+  limit_param?: string
+  offset_param?: string
+  default_limit?: number
+  max_limit?: number
+  count?: string // none | auto | sql
+  count_sql?: string
+}
+
 export interface DataSetSpec {
   name: string
   source: string
@@ -98,6 +109,9 @@ export interface DataSetSpec {
 
   /** 嵌套输出声明（留空 = 返回扁平行） */
   nest?: NestSpec | null
+
+  /** SQL 分页与总数统计（留空 = 不分页、不统计） */
+  paging?: PagingSpec | null
 
   /** 服务端附加：自动发现的参数名 */
   discovered_params?: string[]
@@ -132,6 +146,10 @@ export interface QueryResp {
   columns: string[]
   rows: Record<string, any>[]
   count: number
+  total?: number | null
+  limit?: number
+  offset?: number
+  has_more?: boolean
   truncated: boolean
   elapsed_ms: number
 }
@@ -156,6 +174,10 @@ export interface TestDataSetResp {
   columns?: string[]
   rows?: Record<string, any>[]
   count?: number
+  total?: number | null
+  limit?: number
+  offset?: number
+  has_more?: boolean
   truncated?: boolean
   elapsed_ms?: number
   error?: string

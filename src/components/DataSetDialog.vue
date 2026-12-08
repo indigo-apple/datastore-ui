@@ -59,6 +59,14 @@ const HINT_NEST =
   'object=一对一（取组内第一行，全 NULL 输出 null）；' +
   'array=一对多（组内所有行成数组，key 用来给子行去重，能治多个一对多 join 的重复）。'
 
+const SQL_PAGING_IF = '{{if hasKey . "limit"}} LIMIT :limit OFFSET :offset {{end}}'
+const SQL_PAGING_AUTO = 'SELECT * FROM (你的 SQL) AS _ds_page LIMIT :limit OFFSET :offset'
+
+const HINT_SQLPAGING =
+  '分页参数（limit/offset）由引擎注入：auto 模式自动包 LIMIT/OFFSET，sql 模式你自己写。' +
+  '总数统计走单独一条 count 查询（不是 SQL_CALC_FOUND_ROWS，PG/ClickHouse 不支持那套），' +
+  'count 会自动裁掉 limit/offset，所以数的是全量而不是当页。'
+
 const HINT_PAGER =
   '游标分页：从响应 cursor_field 取下一页游标，空值结束；偏移/页码分页：返回条数不足一页即结束。' +
   'limit_param 同时决定每页条数。'
@@ -82,6 +90,17 @@ const blank = () => ({
     page_param: '',
     limit_param: '',
     max_pages: 100,
+  },
+  // SQL 分页与总数统计
+  paging: {
+    mode: 'none',
+    unit: 'row',
+    limit_param: 'limit',
+    offset_param: 'offset',
+    default_limit: 20,
+    max_limit: 500,
+    count: 'none',
+    count_sql: '',
   },
   columns: [{ name: '', kind: 'any', path: '' }] as { name: string; kind: string; path: string }[],
   params: [
@@ -150,6 +169,16 @@ watch(
       form.timeout = d.timeout || '10s'
       form.overrun = d.overrun || 'truncate'
       form.nestText = d.nest ? JSON.stringify(d.nest, null, 2) : ''
+      form.paging = {
+        mode: d.paging?.mode || 'none',
+        unit: d.paging?.unit || 'row',
+        limit_param: d.paging?.limit_param || 'limit',
+        offset_param: d.paging?.offset_param || 'offset',
+        default_limit: d.paging?.default_limit || 20,
+        max_limit: d.paging?.max_limit || 500,
+        count: d.paging?.count || 'none',
+        count_sql: d.paging?.count_sql || '',
+      }
     } else if (props.sources.length) {
       form.source = props.sources[0].name
     }
@@ -257,6 +286,18 @@ function buildPayload(allowNoName = false): DataSetSpec | null {
       if (s.k.trim() && s.v.trim()) whitelist[s.k.trim()] = s.v.trim()
     }
     payload.sort_whitelist = Object.keys(whitelist).length ? whitelist : undefined
+    if (form.paging.mode !== 'none' || form.paging.count !== 'none') {
+      payload.paging = {
+        mode: form.paging.mode,
+        unit: form.paging.unit,
+        limit_param: form.paging.limit_param.trim() || undefined,
+        offset_param: form.paging.offset_param.trim() || undefined,
+        default_limit: Number(form.paging.default_limit) || undefined,
+        max_limit: Number(form.paging.max_limit) || undefined,
+        count: form.paging.count,
+        count_sql: form.paging.count === 'sql' ? form.paging.count_sql.trim() || undefined : undefined,
+      }
+    }
   } else {
     payload.method = form.method
     payload.path = form.path.trim()
@@ -319,7 +360,11 @@ async function runTest() {
   try {
     const { data } = await api.testDataSet(payload, params, runLimit.value)
     runResult.value = data
-    if (data.ok) ElMessage.success(`试跑成功：${data.count} 行 / ${data.elapsed_ms} ms`)
+    if (data.ok) ElMessage.success(
+      `试跑成功：${data.count} 行` +
+        (data.total !== undefined && data.total !== null ? ` / 共 ${data.total} 条` : '') +
+        ` / ${data.elapsed_ms} ms`,
+    )
     else ElMessage.error('试跑失败：' + (data.error || ''))
   } catch (e: any) {
     runResult.value = { ok: false, error: errMsg(e) }
@@ -528,6 +573,70 @@ async function save() {
         </el-form>
       </el-tab-pane>
 
+      <el-tab-pane v-if="form.kind === 'sql'" label="分页" name="paging">
+        <div class="hint" v-text="HINT_SQLPAGING"></div>
+        <el-form label-width="140px">
+          <el-form-item label="分页方式">
+            <el-radio-group v-model="form.paging.mode">
+              <el-radio-button value="none">不分页</el-radio-button>
+              <el-radio-button value="auto">自动包装</el-radio-button>
+              <el-radio-button value="sql">自己写 LIMIT</el-radio-button>
+            </el-radio-group>
+          </el-form-item>
+          <el-form-item v-if="form.nestText.trim()" label="分页单位">
+            <el-radio-group v-model="form.paging.unit">
+              <el-radio-button value="group">按父对象（group）</el-radio-button>
+              <el-radio-button value="row">按结果行（row）</el-radio-button>
+            </el-radio-group>
+            <span class="muted" style="margin-left: 10px; font-size: 12px">
+              声明了 nest 折叠时<b>必须</b>用 group，否则一页可能只有半个父对象
+            </span>
+          </el-form-item>
+          <el-form-item v-if="form.paging.mode === 'auto'" label="提示">
+            <span class="muted" style="font-size: 12px">
+              引擎会包成 <code v-text="SQL_PAGING_AUTO"></code>，所以 SQL 里不要再写 LIMIT
+            </span>
+          </el-form-item>
+          <el-form-item v-if="form.paging.mode === 'sql'" label="提示">
+            <span class="muted" style="font-size: 12px">
+              SQL 里自己写 <code v-text="SQL_PAGING_IF"></code>；参数不传时会自动填默认值
+            </span>
+          </el-form-item>
+          <el-form-item label="参数名（limit / offset）">
+            <el-input v-model="form.paging.limit_param" style="width: 140px" placeholder="limit" />
+            <el-input v-model="form.paging.offset_param" style="width: 140px; margin-left: 10px" placeholder="offset" />
+            <span class="muted" style="margin-left: 10px; font-size: 12px">前端翻页时传的同名参数</span>
+          </el-form-item>
+          <el-form-item label="默认 / 最大页大小">
+            <el-input-number v-model="form.paging.default_limit" :min="1" :max="100000" :controls="false" style="width: 120px" />
+            <el-input-number v-model="form.paging.max_limit" :min="1" :max="100000" :controls="false" style="width: 120px; margin-left: 10px" />
+            <span class="muted" style="margin-left: 10px; font-size: 12px">
+              不传 limit 用默认值；传超过最大值会被 clamp（防止一次拉全表）
+            </span>
+          </el-form-item>
+          <el-form-item label="总数统计">
+            <el-select v-model="form.paging.count" style="width: 240px">
+              <el-option label="不统计（total 为 null）" value="none" />
+              <el-option label="自动 count(*)（包装你的 SQL）" value="auto" />
+              <el-option label="自定义 count SQL" value="sql" />
+            </el-select>
+            <span class="muted" style="margin-left: 10px; font-size: 12px">单独一条查询，不影响数据查询</span>
+          </el-form-item>
+          <el-form-item v-if="form.paging.count === 'sql'" label="count SQL">
+            <el-input
+              v-model="form.paging.count_sql"
+              type="textarea"
+              :rows="4"
+              class="sql-input"
+              placeholder="SELECT count(DISTINCT user_id) FROM orders WHERE 1=1 {{if .status}} AND status = :status {{end}}"
+            />
+            <div class="hint" style="margin-top: 4px">
+              复杂聚合/去重时用；参数与主查询共用，但不会拿到 limit / offset
+            </div>
+          </el-form-item>
+        </el-form>
+      </el-tab-pane>
+
       <el-tab-pane label="试跑" name="run">
         <div class="hint">
           试跑用<b>当前表单内容</b>（未保存）打一次真实查询，最多返回几十行，不会写进后端配置。
@@ -576,7 +685,13 @@ async function save() {
         <el-alert
           v-if="runResult"
           :type="runResult.ok ? 'success' : 'error'"
-          :title="runResult.ok ? `试跑成功：${runResult.count} 行 / ${runResult.elapsed_ms} ms` : '试跑失败'"
+          :title="
+            runResult.ok
+              ? `试跑成功：${runResult.count} 行` +
+                (runResult.total !== undefined && runResult.total !== null ? ` / 共 ${runResult.total} 条` : '') +
+                ` / ${runResult.elapsed_ms} ms`
+              : '试跑失败'
+          "
           :description="runResult.error || ''"
           show-icon
           :closable="false"
