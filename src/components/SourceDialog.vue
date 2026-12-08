@@ -2,7 +2,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
 import { api, errMsg } from '../api/client'
-import type { SourceSpec } from '../types'
+import type { SourceSpec, TestSourceResp } from '../types'
 
 const props = defineProps<{ modelValue: boolean; source: SourceSpec | null }>()
 const emit = defineEmits<{ (e: 'update:modelValue', v: boolean): void; (e: 'saved'): void }>()
@@ -10,14 +10,25 @@ const emit = defineEmits<{ (e: 'update:modelValue', v: boolean): void; (e: 'save
 const formRef = ref<FormInstance>()
 const saving = ref(false)
 const masked = ref(false)
+const testing = ref(false)
+const useDsn = ref(false)
+const testResult = ref<TestSourceResp | null>(null)
 
 const blank = () => ({
   name: '',
   type: 'mysql',
+  // mysql 结构化参数
+  host: '127.0.0.1',
+  port: 3306,
+  user: '',
+  password: '',
+  database: '',
+  paramsText: 'charset=utf8mb4',
   dsn: '',
   pool: 10,
   conn_max_life: '',
   check_conn: false,
+  // http
   base_url: '',
   bearer: '',
   pass_through_query: false,
@@ -36,6 +47,48 @@ const rules: FormRules = {
     { required: true, message: '请填写名称', trigger: 'blur' },
     { pattern: /^[A-Za-z0-9_.-]{1,64}$/, message: '只允许字母、数字、下划线、点、短横线', trigger: 'blur' },
   ],
+  host: [{ required: true, message: '请填写主机', trigger: 'blur' }],
+  database: [{ required: true, message: '请填写数据库名', trigger: 'blur' }],
+}
+
+/** 兼容老配置：从 DSN 里反解出 host/port/user/password/database。 */
+function parseDsn(dsn: string) {
+  const out = { host: '', port: 3306, user: '', password: '', database: '', paramsText: '' }
+  const m = dsn.match(/^(?:([^:@/]*)(?::([^@/]*))?@)?(?:tcp\(([^)]*)\))?\/([^?]*)(?:\?(.*))?$/)
+  if (!m) return out
+  out.user = m[1] || ''
+  out.password = m[2] || ''
+  const addr = m[3] || ''
+  const i = addr.lastIndexOf(':')
+  if (i > 0) {
+    out.host = addr.slice(0, i).replace(/^\[|\]$/g, '')
+    out.port = Number(addr.slice(i + 1)) || 3306
+  } else if (addr) {
+    out.host = addr
+  }
+  out.database = decodeURIComponent(m[4] || '')
+  out.paramsText = (m[5] || '')
+    .split('&')
+    .filter((p) => p && !/^(parseTime|loc)=/.test(p))
+    .join('\n')
+  return out
+}
+
+function paramsToText(p?: Record<string, string>) {
+  return Object.entries(p || {})
+    .map(([k, v]) => `${k}=${v}`)
+    .join('\n')
+}
+
+function textToParams(text: string): Record<string, string> | undefined {
+  const out: Record<string, string> = {}
+  for (const line of text.split('\n')) {
+    const s = line.trim()
+    if (!s || s.startsWith('#')) continue
+    const i = s.indexOf('=')
+    if (i > 0) out[s.slice(0, i).trim()] = s.slice(i + 1).trim()
+  }
+  return Object.keys(out).length ? out : undefined
 }
 
 watch(
@@ -44,15 +97,12 @@ watch(
     if (!open) return
     Object.assign(form, blank())
     masked.value = false
+    testResult.value = null
+    useDsn.value = false
     const s = props.source
     if (!s) return
     form.name = s.name
     form.type = s.type || 'mysql'
-    form.dsn = s.dsn || ''
-    if (form.dsn.includes('***')) {
-      form.dsn = ''
-      masked.value = true
-    }
     form.pool = s.pool || 10
     form.conn_max_life = s.conn_max_life || ''
     form.check_conn = !!s.check_conn
@@ -68,6 +118,29 @@ watch(
     form.retry_base = s.retry_base || ''
     form.client_timeout = s.client_timeout || ''
     form.headers = Object.entries(s.headers || {}).map(([k, v]) => ({ k, v: v === '***' ? '' : v }))
+
+    if (form.type === 'mysql') {
+      if (s.host) {
+        // 新配置：直接用结构化字段
+        form.host = s.host
+        form.port = s.port || 3306
+        form.user = s.user || ''
+        form.database = s.database || ''
+        form.paramsText = paramsToText(s.params)
+        form.password = s.password || ''
+        if (form.password === '***') {
+          form.password = ''
+          masked.value = true
+        }
+      } else if (s.dsn && !s.dsn.includes('***')) {
+        // 老配置只有 DSN：解析成表单
+        Object.assign(form, parseDsn(s.dsn))
+      } else if (s.dsn) {
+        masked.value = true
+        useDsn.value = true
+        form.dsn = ''
+      }
+    }
   },
 )
 
@@ -75,21 +148,41 @@ function addHeader() {
   form.headers.push({ k: '', v: '' })
 }
 
-function buildPayload(): SourceSpec | null {
-  const name = form.name.trim()
-  if (!name) {
+/** 组装 payload。needName=false 时用于「测试连接」（名字可以空）。 */
+function buildPayload(needName = true): SourceSpec | null {
+  const name = form.name.trim() || (needName ? '' : 'test')
+  if (needName && !name) {
     ElMessage.warning('请填写名称')
     return null
   }
   if (form.type === 'mysql') {
-    if (!form.dsn.trim()) {
-      ElMessage.warning('请填写 MySQL DSN（含密码）')
+    if (useDsn.value) {
+      if (!form.dsn.trim()) {
+        ElMessage.warning('请填写 MySQL DSN')
+        return null
+      }
+      return {
+        name,
+        type: 'mysql',
+        dsn: form.dsn.trim(),
+        pool: Number(form.pool) || 0,
+        conn_max_life: form.conn_max_life.trim() || undefined,
+        check_conn: form.check_conn,
+      }
+    }
+    if (!form.host.trim() || !form.database.trim()) {
+      ElMessage.warning('请填写主机与数据库名')
       return null
     }
     return {
       name,
       type: 'mysql',
-      dsn: form.dsn.trim(),
+      host: form.host.trim(),
+      port: Number(form.port) || 3306,
+      user: form.user.trim(),
+      password: form.password,
+      database: form.database.trim(),
+      params: textToParams(form.paramsText),
       pool: Number(form.pool) || 0,
       conn_max_life: form.conn_max_life.trim() || undefined,
       check_conn: form.check_conn,
@@ -117,6 +210,22 @@ function buildPayload(): SourceSpec | null {
   }
 }
 
+async function runTest() {
+  const payload = buildPayload(false)
+  if (!payload) return
+  testing.value = true
+  testResult.value = null
+  try {
+    const { data } = await api.testSource(payload)
+    testResult.value = data
+    if (data.ok) ElMessage.success('连接成功')
+  } catch (e: any) {
+    testResult.value = { ok: false, error: errMsg(e) }
+  } finally {
+    testing.value = false
+  }
+}
+
 async function save() {
   const ok = await formRef.value?.validate().catch(() => false)
   if (!ok) return
@@ -125,7 +234,7 @@ async function save() {
   saving.value = true
   try {
     await api.putSource(payload)
-    ElMessage.success(isEdit.value ? '已更新（热生效）' : '已创建（热生效）')
+    ElMessage.success(isEdit.value ? '已更新（热生效·已持久化）' : '已创建（热生效·已持久化）')
     emit('saved')
     emit('update:modelValue', false)
   } catch (e: any) {
@@ -134,13 +243,25 @@ async function save() {
     saving.value = false
   }
 }
+
+const testSummary = computed(() => {
+  const r = testResult.value
+  if (!r) return ''
+  if (!r.ok) return r.error || '连接失败'
+  const bits = [r.addr || r.name || '']
+  if (r.server_version) bits.push('MySQL ' + r.server_version)
+  if (r.http_status) bits.push('HTTP ' + r.http_status)
+  if (r.detail) bits.push(r.detail)
+  if (r.elapsed_ms !== undefined) bits.push(r.elapsed_ms + ' ms')
+  return bits.filter(Boolean).join(' · ')
+})
 </script>
 
 <template>
   <el-dialog
     :model-value="modelValue"
     :title="isEdit ? `编辑数据源 · ${form.name}` : '新建数据源'"
-    width="680px"
+    width="720px"
     top="6vh"
     destroy-on-close
     @update:model-value="emit('update:modelValue', $event)"
@@ -168,7 +289,38 @@ async function save() {
       </el-form-item>
 
       <template v-if="form.type === 'mysql'">
-        <el-form-item label="DSN">
+        <el-form-item v-if="!useDsn" label="主机 / 端口" prop="host">
+          <el-input v-model="form.host" placeholder="127.0.0.1" style="width: 300px" />
+          <el-input-number v-model="form.port" :min="1" :max="65535" :controls="false" style="width: 120px; margin-left: 10px" />
+        </el-form-item>
+        <el-form-item v-if="!useDsn" label="用户名 / 密码">
+          <el-input v-model="form.user" placeholder="mes" style="width: 180px" />
+          <el-input
+            v-model="form.password"
+            type="password"
+            show-password
+            placeholder="密码"
+            style="width: 180px; margin-left: 10px"
+          />
+        </el-form-item>
+        <el-form-item v-if="!useDsn" label="数据库" prop="database">
+          <el-input v-model="form.database" placeholder="mes_platform" style="max-width: 300px" />
+          <span class="muted" style="margin-left: 10px; font-size: 12px">连接串由后端拼装，特殊字符无需转义</span>
+        </el-form-item>
+        <el-form-item v-if="!useDsn" label="附加参数">
+          <el-input
+            v-model="form.paramsText"
+            type="textarea"
+            :rows="2"
+            class="sql-input"
+            placeholder="charset=utf8mb4&#10;timeout=5s"
+          />
+          <div class="hint" style="margin-top: 4px">每行 key=value；常见：charset / timeout / readTimeout / tls</div>
+        </el-form-item>
+        <el-form-item label="完整 DSN">
+          <el-switch v-model="useDsn" active-text="直接用 DSN（高级）" />
+        </el-form-item>
+        <el-form-item v-if="useDsn" label="DSN">
           <el-input
             v-model="form.dsn"
             type="textarea"
@@ -227,7 +379,20 @@ async function save() {
       </template>
     </el-form>
 
+    <el-alert
+      v-if="testResult"
+      :type="testResult.ok ? 'success' : 'error'"
+      :title="testResult.ok ? '连接成功' : '连接失败'"
+      :description="testSummary"
+      show-icon
+      :closable="false"
+      style="margin-top: 6px"
+    />
+
     <template #footer>
+      <el-button :loading="testing" @click="runTest">
+        <el-icon><Connection /></el-icon>&nbsp;测试连接
+      </el-button>
       <el-button @click="emit('update:modelValue', false)">取消</el-button>
       <el-button type="primary" :loading="saving" @click="save">保存</el-button>
     </template>

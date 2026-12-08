@@ -4,7 +4,15 @@ export interface SourceSpec {
   name: string
   type: string
 
-  // mysql
+  // mysql 结构化连接参数（推荐）
+  host?: string
+  port?: number
+  user?: string
+  password?: string
+  database?: string
+  params?: Record<string, string>
+
+  // mysql 完整 DSN（高级 / 兼容写法，优先于上面的结构化字段）
   dsn?: string
   pool?: number
   conn_max_life?: string
@@ -105,6 +113,31 @@ export interface QueryResp {
   count: number
   truncated: boolean
   elapsed_ms: number
+}
+
+/** POST /sources/test 的返回 */
+export interface TestSourceResp {
+  ok: boolean
+  name?: string
+  type?: string
+  addr?: string
+  elapsed_ms?: number
+  error?: string
+  detail?: string
+  server_version?: string
+  http_status?: number
+}
+
+/** POST /datasets/test 的返回 */
+export interface TestDataSetResp {
+  ok: boolean
+  name?: string
+  columns?: string[]
+  rows?: Record<string, any>[]
+  count?: number
+  truncated?: boolean
+  elapsed_ms?: number
+  error?: string
 }
 
 export const KINDS = ['any', 'string', 'int64', 'float64', 'bool', 'time', 'decimal', 'json']

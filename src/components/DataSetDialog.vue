@@ -3,7 +3,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
 import { api, errMsg } from '../api/client'
 import { KINDS, KIND_LABELS } from '../types'
-import type { DataSetSpec, SourceSpec } from '../types'
+import type { DataSetSpec, SourceSpec, TestDataSetResp } from '../types'
 
 const props = defineProps<{
   modelValue: boolean
@@ -14,6 +14,12 @@ const emit = defineEmits<{ (e: 'update:modelValue', v: boolean): void; (e: 'save
 
 const formRef = ref<FormInstance>()
 const saving = ref(false)
+// 试跑（不保存即可验证）
+const running = ref(false)
+const runLimit = ref(5)
+const runResult = ref<TestDataSetResp | null>(null)
+const extraParamsText = ref('')
+const testParams = reactive<Record<string, string>>({})
 const tab = ref('basic')
 const isEdit = computed(() => !!props.dataset)
 
@@ -74,6 +80,9 @@ watch(
     if (!open) return
     Object.assign(form, blank())
     tab.value = 'basic'
+    runResult.value = null
+    extraParamsText.value = ''
+    for (const k of Object.keys(testParams)) delete testParams[k]
     const d = props.dataset
     if (d) {
       form.name = d.name
@@ -113,6 +122,9 @@ watch(
     } else if (props.sources.length) {
       form.source = props.sources[0].name
     }
+    for (const p of form.params) {
+      if (p.name.trim()) testParams[p.name.trim()] = p.def || ''
+    }
     if (!form.columns.length) form.columns = [{ name: '', kind: 'any', path: '' }]
     if (!form.params.length) form.params = [{ name: '', kind: 'string', required: false, def: '', enum: '', min: null, max: null }]
     if (!form.sort.length) form.sort = [{ k: '', v: '' }]
@@ -151,8 +163,8 @@ function convDefault(kind: string, raw: string): any {
   return s
 }
 
-function buildPayload(): DataSetSpec | null {
-  const name = form.name.trim()
+function buildPayload(allowNoName = false): DataSetSpec | null {
+  const name = form.name.trim() || (allowNoName ? 'preview' : '')
   if (!name) return null
   if (!form.source) {
     ElMessage.warning('请选择数据源')
@@ -228,6 +240,40 @@ function buildPayload(): DataSetSpec | null {
     }
   }
   return payload
+}
+
+/** 试跑：用当前表单内容（尚未保存）打一次真实查询。 */
+async function runTest() {
+  const payload = buildPayload(true)
+  if (!payload) return
+  const params: Record<string, any> = {}
+  for (const p of form.params) {
+    const key = p.name.trim()
+    if (!key) continue
+    const raw = (testParams[key] ?? '').toString().trim()
+    if (raw === '') continue
+    params[key] = convDefault(p.kind, raw)
+  }
+  if (extraParamsText.value.trim()) {
+    try {
+      Object.assign(params, JSON.parse(extraParamsText.value))
+    } catch {
+      ElMessage.error('额外参数不是合法 JSON')
+      return
+    }
+  }
+  running.value = true
+  runResult.value = null
+  try {
+    const { data } = await api.testDataSet(payload, params, runLimit.value)
+    runResult.value = data
+    if (data.ok) ElMessage.success(`试跑成功：${data.count} 行 / ${data.elapsed_ms} ms`)
+    else ElMessage.error('试跑失败：' + (data.error || ''))
+  } catch (e: any) {
+    runResult.value = { ok: false, error: errMsg(e) }
+  } finally {
+    running.value = false
+  }
 }
 
 async function save() {
@@ -405,6 +451,74 @@ async function save() {
         </el-button>
       </el-tab-pane>
 
+      <el-tab-pane label="试跑" name="run">
+        <div class="hint">
+          试跑用<b>当前表单内容</b>（未保存）打一次真实查询，最多返回几十行，不会写进后端配置。
+          改完 SQL / 列定义先在这里验证，确认没问题再保存。
+        </div>
+        <el-form label-width="130px">
+          <el-form-item label="参数取值">
+            <div v-if="!form.params.filter((p) => p.name.trim()).length" class="muted">
+              该数据集没有声明参数，可直接试跑（未声明的参数用下面的 JSON 补）
+            </div>
+            <div v-else style="width: 100%">
+              <div v-for="p in form.params.filter((x) => x.name.trim())" :key="p.name" class="kv-row">
+                <span style="width: 190px">
+                  {{ p.name }}
+                  <span class="muted" style="font-size: 12px">（{{ p.kind }}）</span>
+                </span>
+                <el-input
+                  v-model="testParams[p.name.trim()]"
+                  :placeholder="p.def ? `默认 ${p.def}` : '留空=不传'"
+                  style="width: 280px"
+                />
+              </div>
+            </div>
+          </el-form-item>
+          <el-form-item label="额外参数 JSON">
+            <el-input
+              v-model="extraParamsText"
+              type="textarea"
+              :rows="2"
+              class="sql-input"
+              placeholder='{"status":"paid","from":"2026-01-01"}'
+            />
+          </el-form-item>
+          <el-form-item label="返回行数">
+            <el-radio-group v-model="runLimit">
+              <el-radio-button :value="5">5 行</el-radio-button>
+              <el-radio-button :value="10">10 行</el-radio-button>
+              <el-radio-button :value="20">20 行</el-radio-button>
+            </el-radio-group>
+            <el-button type="primary" :loading="running" style="margin-left: 16px" @click="runTest">
+              <el-icon><VideoPlay /></el-icon>&nbsp;运行测试
+            </el-button>
+          </el-form-item>
+        </el-form>
+
+        <el-alert
+          v-if="runResult"
+          :type="runResult.ok ? 'success' : 'error'"
+          :title="runResult.ok ? `试跑成功：${runResult.count} 行 / ${runResult.elapsed_ms} ms` : '试跑失败'"
+          :description="runResult.error || ''"
+          show-icon
+          :closable="false"
+        />
+        <template v-if="runResult && runResult.rows && runResult.rows.length">
+          <el-table :data="runResult.rows" size="small" max-height="320" style="margin-top: 10px" border>
+            <el-table-column
+              v-for="c in runResult.columns"
+              :key="c"
+              :prop="c"
+              :label="c"
+              min-width="120"
+              show-overflow-tooltip
+            />
+          </el-table>
+          <div v-if="runResult.truncated" class="hint">已截断：只显示前 {{ runLimit }} 行</div>
+        </template>
+      </el-tab-pane>
+
       <el-tab-pane v-if="form.kind === 'http'" label="分页" name="pager">
         <div class="hint" v-text="HINT_PAGER"></div>
         <el-form label-width="130px">
@@ -441,6 +555,9 @@ async function save() {
     </el-tabs>
 
     <template #footer>
+      <el-button @click="tab = 'run'">
+        <el-icon><VideoPlay /></el-icon>&nbsp;试跑
+      </el-button>
       <el-button @click="emit('update:modelValue', false)">取消</el-button>
       <el-button type="primary" :loading="saving" @click="save">保存</el-button>
     </template>

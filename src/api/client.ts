@@ -1,5 +1,13 @@
 import axios from 'axios'
-import type { ConfigResp, DataSetSpec, QueryResp, SourceSpec, Spec } from '../types'
+import type {
+  ConfigResp,
+  DataSetSpec,
+  QueryResp,
+  SourceSpec,
+  Spec,
+  TestDataSetResp,
+  TestSourceResp,
+} from '../types'
 
 const LS_BASE = 'datastore.baseURL'
 const LS_TOKEN = 'datastore.token'
@@ -81,9 +89,18 @@ export const api = {
   putSource: (s: SourceSpec) => http.put('/sources', s),
   delSource: (name: string) => http.delete(`/sources/${encodeURIComponent(name)}`),
 
+  /** 用尚未保存的配置测一次连通性（不写进后端配置） */
+  testSource: (s: SourceSpec) => http.post<TestSourceResp>('/sources/test', s),
+  /** 测一个已经保存在后端的数据源 */
+  testSourceByName: (name: string) => http.post<TestSourceResp>(`/sources/${encodeURIComponent(name)}/test`),
+
   datasets: () => http.get<{ datasets: DataSetSpec[] }>('/datasets'),
   putDataSet: (d: DataSetSpec) => http.put('/datasets', d),
   delDataSet: (name: string) => http.delete(`/datasets/${encodeURIComponent(name)}`),
+
+  /** 用尚未保存的数据集定义试跑一次（不写进后端配置） */
+  testDataSet: (dataset: DataSetSpec, params: Record<string, any>, limit: number) =>
+    http.post<TestDataSetResp>('/datasets/test', { dataset, params, limit }),
 
   query: (name: string, params: Record<string, any>, limit: number) =>
     http.post<QueryResp>(`/datasets/${encodeURIComponent(name)}/query`, { params, limit }),
