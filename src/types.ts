@@ -4,7 +4,7 @@ export interface SourceSpec {
   name: string
   type: string
 
-  // mysql 结构化连接参数（推荐）
+  // SQL 数据源结构化连接参数（mysql / postgres / clickhouse 通用，推荐）
   host?: string
   port?: number
   user?: string
@@ -12,7 +12,12 @@ export interface SourceSpec {
   database?: string
   params?: Record<string, string>
 
-  // mysql 完整 DSN（高级 / 兼容写法，优先于上面的结构化字段）
+  // postgres：sslmode，留空 = prefer
+  ssl_mode?: string
+  // clickhouse：native（默认 9000）| http（8123）
+  protocol?: string
+
+  // 完整 DSN（高级 / 兼容写法，优先于上面的结构化字段）
   dsn?: string
   pool?: number
   conn_max_life?: string
@@ -154,6 +159,24 @@ export interface TestDataSetResp {
   truncated?: boolean
   elapsed_ms?: number
   error?: string
+}
+
+/** SQL 类型：共用一套表单；默认端口 / 参数提示按类型不同 */
+export const SQL_TYPES = ['mysql', 'postgres', 'clickhouse'] as const
+export const SQL_TYPE_LABELS: Record<string, string> = {
+  mysql: 'MySQL',
+  postgres: 'PostgreSQL',
+  clickhouse: 'ClickHouse',
+}
+export const SQL_DEFAULT_PORT: Record<string, number> = {
+  mysql: 3306,
+  postgres: 5432,
+  clickhouse: 9000,
+}
+export const SQL_DSN_PLACEHOLDER: Record<string, string> = {
+  mysql: 'user:pass@tcp(10.0.0.5:3306)/erp?charset=utf8mb4',
+  postgres: 'postgres://user:pass@10.0.0.5:5432/erp?sslmode=disable',
+  clickhouse: 'clickhouse://default:pass@10.0.0.5:9000/analytics',
 }
 
 export const KINDS = ['any', 'string', 'int64', 'float64', 'bool', 'time', 'decimal', 'json']

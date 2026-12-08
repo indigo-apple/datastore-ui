@@ -40,6 +40,14 @@ async function go(path: string) {
   bump()
   router.push(path)
 }
+
+/** 类型标签配色：三种 SQL 源区分开，HTTP 用 success。 */
+function tagType(t: string): 'warning' | 'info' | 'danger' | 'success' {
+  if (t === 'mysql') return 'warning'
+  if (t === 'postgres') return 'info'
+  if (t === 'clickhouse') return 'danger'
+  return 'success'
+}
 </script>
 
 <template>
@@ -90,7 +98,7 @@ async function go(path: string) {
         <el-table-column prop="name" label="名称" width="180" />
         <el-table-column prop="type" label="类型" width="100">
           <template #default="{ row }">
-            <el-tag size="small" :type="row.type === 'mysql' ? 'warning' : 'success'">{{ row.type }}</el-tag>
+            <el-tag size="small" :type="tagType(row.type)">{{ row.type }}</el-tag>
           </template>
         </el-table-column>
         <el-table-column label="连接地址（脱敏）">

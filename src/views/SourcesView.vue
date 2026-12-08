@@ -60,7 +60,15 @@ function saved() {
 }
 
 function summary(row: SourceSpec) {
-  return row.type === 'mysql' ? row.dsn || '-' : row.base_url || '-'
+  return ['mysql', 'postgres', 'clickhouse'].includes(row.type) ? row.dsn || '-' : row.base_url || '-'
+}
+
+/** 类型标签配色：三种 SQL 源区分开，HTTP 用 success。 */
+function tagType(t: string): 'warning' | 'info' | 'danger' | 'success' {
+  if (t === 'mysql') return 'warning'
+  if (t === 'postgres') return 'info'
+  if (t === 'clickhouse') return 'danger'
+  return 'success'
 }
 </script>
 
@@ -68,7 +76,7 @@ function summary(row: SourceSpec) {
   <div class="page-head">
     <div>
       <h2>数据源</h2>
-      <div class="sub">MySQL 连接串 / HTTP 服务地址与凭据；保存即热更新，无需重启服务</div>
+      <div class="sub">MySQL / PostgreSQL / ClickHouse 连接参数与 HTTP 服务地址；保存即热更新，无需重启服务</div>
     </div>
     <div>
       <el-button :loading="loading" @click="load"><el-icon><Refresh /></el-icon>&nbsp;刷新</el-button>
@@ -85,7 +93,7 @@ function summary(row: SourceSpec) {
       </el-table-column>
       <el-table-column label="类型" width="110">
         <template #default="{ row }">
-          <el-tag size="small" :type="row.type === 'mysql' ? 'warning' : 'success'">{{ row.type }}</el-tag>
+          <el-tag size="small" :type="tagType(row.type)">{{ row.type }}</el-tag>
         </template>
       </el-table-column>
       <el-table-column label="连接信息（脱敏）">
