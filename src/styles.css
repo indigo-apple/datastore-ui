@@ -129,3 +129,14 @@ html, body, #app {
 }
 
 .empty-tip { color: var(--ds-muted); font-size: 13px; padding: 24px 0; text-align: center; }
+
+/* 弹窗内容比视口高时内部滚动：底部「测试连接 / 保存」按钮必须一直可见 */
+.ds-dialog .el-dialog__body {
+  max-height: 70vh;
+  overflow-y: auto;
+}
+
+/* 弹窗 footer：左边显示测试结果，右边放按钮，结果永远可见不用滚动 */
+.ds-footer { display: flex; align-items: center; gap: 12px; text-align: left; }
+.ds-footer-msg { flex: 1; min-width: 0; }
+.ds-footer-btns { display: flex; gap: 8px; flex: none; }

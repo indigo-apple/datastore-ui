@@ -301,6 +301,7 @@ async function save() {
     :title="isEdit ? `编辑数据集 · ${form.name}` : '新建数据集'"
     width="900px"
     top="5vh"
+    class="ds-dialog"
     destroy-on-close
     @update:model-value="emit('update:modelValue', $event)"
   >

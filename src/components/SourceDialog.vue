@@ -263,6 +263,7 @@ const testSummary = computed(() => {
     :title="isEdit ? `编辑数据源 · ${form.name}` : '新建数据源'"
     width="720px"
     top="6vh"
+    class="ds-dialog"
     destroy-on-close
     @update:model-value="emit('update:modelValue', $event)"
   >
@@ -379,22 +380,26 @@ const testSummary = computed(() => {
       </template>
     </el-form>
 
-    <el-alert
-      v-if="testResult"
-      :type="testResult.ok ? 'success' : 'error'"
-      :title="testResult.ok ? '连接成功' : '连接失败'"
-      :description="testSummary"
-      show-icon
-      :closable="false"
-      style="margin-top: 6px"
-    />
-
     <template #footer>
-      <el-button :loading="testing" @click="runTest">
-        <el-icon><Connection /></el-icon>&nbsp;测试连接
-      </el-button>
-      <el-button @click="emit('update:modelValue', false)">取消</el-button>
-      <el-button type="primary" :loading="saving" @click="save">保存</el-button>
+      <div class="ds-footer">
+        <div class="ds-footer-msg">
+          <el-alert
+            v-if="testResult"
+            :type="testResult.ok ? 'success' : 'error'"
+            :title="testResult.ok ? '连接成功' : '连接失败'"
+            :description="testSummary"
+            show-icon
+            :closable="false"
+          />
+        </div>
+        <div class="ds-footer-btns">
+          <el-button :loading="testing" @click="runTest">
+            <el-icon><Connection /></el-icon>&nbsp;测试连接
+          </el-button>
+          <el-button @click="emit('update:modelValue', false)">取消</el-button>
+          <el-button type="primary" :loading="saving" @click="save">保存</el-button>
+        </div>
+      </div>
     </template>
   </el-dialog>
 </template>
