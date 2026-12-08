@@ -57,6 +57,19 @@ export interface PagerSpec {
   max_pages?: number
 }
 
+/** 嵌套输出：把 JOIN 的扁平结果折叠成结构（一对一 object / 一对多 array）。 */
+export interface NestField {
+  name: string
+  ref?: string
+  object?: NestField[]
+  array?: { key?: string[]; fields: NestField[] }
+}
+
+export interface NestSpec {
+  key?: string[]
+  fields: NestField[]
+}
+
 export interface DataSetSpec {
   name: string
   source: string
@@ -77,6 +90,9 @@ export interface DataSetSpec {
   max_rows?: number
   timeout?: string
   overrun?: string
+
+  /** 嵌套输出声明（留空 = 返回扁平行） */
+  nest?: NestSpec | null
 
   /** 服务端附加：自动发现的参数名 */
   discovered_params?: string[]

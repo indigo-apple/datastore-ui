@@ -3,7 +3,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
 import { api, errMsg } from '../api/client'
 import { KINDS, KIND_LABELS } from '../types'
-import type { DataSetSpec, SourceSpec, TestDataSetResp } from '../types'
+import type { DataSetSpec, NestSpec, SourceSpec, TestDataSetResp } from '../types'
 
 const props = defineProps<{
   modelValue: boolean
@@ -18,6 +18,16 @@ const saving = ref(false)
 const running = ref(false)
 const runLimit = ref(5)
 const runResult = ref<TestDataSetResp | null>(null)
+/** 试跑结果的行：嵌套字段（对象/数组）转成 JSON 文本再展示 */
+const runRows = computed(() =>
+  (runResult.value?.rows || []).map((r) => {
+    const o: Record<string, any> = {}
+    for (const [k, v] of Object.entries(r)) {
+      o[k] = v !== null && typeof v === 'object' ? JSON.stringify(v) : v
+    }
+    return o
+  }),
+)
 const extraParamsText = ref('')
 const testParams = reactive<Record<string, string>>({})
 const tab = ref('basic')
@@ -30,6 +40,25 @@ const HINT_SQL =
 const HINT_HTTP =
   '路径里的 {id} 会取同名参数；Query 模板中缺值的键值对整对省略。' +
   '列的 JSON 路径在「列定义」里填（如 user.id）。'
+// 嵌套输出示例（放在脚本里，避免模板里的花括号被当成插值）
+const NEST_EXAMPLE = JSON.stringify(
+  {
+    key: ['order_id'],
+    fields: [
+      { name: 'id', ref: 'order_id' },
+      { name: 'customer', object: [{ name: 'id', ref: 'customer_id' }, { name: 'name', ref: 'customer_name' }] },
+      { name: 'items', array: { key: ['item_id'], fields: [{ name: 'sku', ref: 'sku' }, { name: 'qty', ref: 'qty' }] } },
+    ],
+  },
+  null,
+  2,
+)
+const HINT_NEST =
+  'SQL 保持平铺（join 出来就是笛卡尔积），这里声明「怎么折叠」：' +
+  'key 是父行主键（留空=不分组，逐行整形）；ref 引用结果列；' +
+  'object=一对一（取组内第一行，全 NULL 输出 null）；' +
+  'array=一对多（组内所有行成数组，key 用来给子行去重，能治多个一对多 join 的重复）。'
+
 const HINT_PAGER =
   '游标分页：从响应 cursor_field 取下一页游标，空值结束；偏移/页码分页：返回条数不足一页即结束。' +
   'limit_param 同时决定每页条数。'
@@ -62,6 +91,7 @@ const blank = () => ({
   max_rows: 10000,
   timeout: '10s',
   overrun: 'truncate',
+  nestText: '',
 })
 
 const form = reactive(blank())
@@ -119,6 +149,7 @@ watch(
       form.max_rows = d.max_rows || 10000
       form.timeout = d.timeout || '10s'
       form.overrun = d.overrun || 'truncate'
+      form.nestText = d.nest ? JSON.stringify(d.nest, null, 2) : ''
     } else if (props.sources.length) {
       form.source = props.sources[0].name
     }
@@ -214,6 +245,10 @@ function buildPayload(allowNoName = false): DataSetSpec | null {
     timeout: form.timeout.trim() || undefined,
     overrun: form.overrun,
   }
+  const parsed = parseNest()
+  if (!parsed.ok) return null
+  if (parsed.nest) payload.nest = parsed.nest
+
   if (form.kind === 'sql') {
     payload.sql = form.sql
     payload.strict_params = form.strict_params
@@ -240,6 +275,23 @@ function buildPayload(allowNoName = false): DataSetSpec | null {
     }
   }
   return payload
+}
+
+/** 解析嵌套声明。空文本 = 不折叠。 */
+function parseNest(): { nest?: NestSpec | null; ok: boolean } {
+  const t = form.nestText.trim()
+  if (!t) return { nest: null, ok: true }
+  try {
+    const j = JSON.parse(t)
+    if (!j || typeof j !== 'object' || !Array.isArray(j.fields)) {
+      ElMessage.error('嵌套声明顶层必须是 {"key": [...], "fields": [...]}')
+      return { ok: false }
+    }
+    return { nest: j as NestSpec, ok: true }
+  } catch {
+    ElMessage.error('嵌套声明不是合法 JSON')
+    return { ok: false }
+  }
 }
 
 /** 试跑：用当前表单内容（尚未保存）打一次真实查询。 */
@@ -452,6 +504,30 @@ async function save() {
         </el-button>
       </el-tab-pane>
 
+      <el-tab-pane label="嵌套输出" name="nest">
+        <div class="hint" v-text="HINT_NEST"></div>
+        <el-form label-width="110px">
+          <el-form-item label="nest 声明">
+            <el-input
+              v-model="form.nestText"
+              type="textarea"
+              :rows="16"
+              class="sql-input"
+              placeholder='留空 = 返回扁平行；填 {"key":["order_id"],"fields":[...]} = 折叠成嵌套结构'
+            />
+          </el-form-item>
+          <el-form-item label="">
+            <el-button text type="primary" @click="form.nestText = NEST_EXAMPLE">
+              <el-icon><DocumentAdd /></el-icon>&nbsp;插入示例
+            </el-button>
+            <el-button text @click="form.nestText = ''">清空（返回扁平）</el-button>
+            <span class="muted" style="margin-left: 10px; font-size: 12px">
+              填完用「试跑」页验证：能直接看到折叠后的 JSON
+            </span>
+          </el-form-item>
+        </el-form>
+      </el-tab-pane>
+
       <el-tab-pane label="试跑" name="run">
         <div class="hint">
           试跑用<b>当前表单内容</b>（未保存）打一次真实查询，最多返回几十行，不会写进后端配置。
@@ -506,7 +582,7 @@ async function save() {
           :closable="false"
         />
         <template v-if="runResult && runResult.rows && runResult.rows.length">
-          <el-table :data="runResult.rows" size="small" max-height="320" style="margin-top: 10px" border>
+          <el-table :data="runRows" size="small" max-height="320" style="margin-top: 10px" border>
             <el-table-column
               v-for="c in runResult.columns"
               :key="c"
