@@ -12,8 +12,8 @@ const rules: FormRules = {
   baseURL: [
     { required: true, message: '请填写 datastore 服务地址', trigger: 'blur' },
     {
-      pattern: /^https?:\/\/[^\s]+$/,
-      message: '需要以 http:// 或 https:// 开头',
+      pattern: /^(https?:\/\/[^\s]+|\/[^\s]*)$/,
+      message: '填完整地址（http:// 或 https://）或同源路径（/ds）',
       trigger: 'blur',
     },
   ],
@@ -34,7 +34,9 @@ async function save() {
   if (!formRef.value) return
   const ok = await formRef.value.validate().catch(() => false)
   if (!ok) return
-  applyConnection(form.value.baseURL.trim(), form.value.token.trim())
+  let base = form.value.baseURL.trim()
+  if (base.startsWith('/')) base = location.origin + base // 相对路径补全成同源绝对地址
+  applyConnection(base, form.value.token.trim())
   ElMessage.success('已切换服务地址')
   emit('saved')
   close()
@@ -50,8 +52,9 @@ async function save() {
   >
     <div class="hint">
       UI 只是个前端，所有配置都写进下面这个 datastore 服务。
-      后端用 <code>go run ./cmd/datastore-server -addr :8099 -cors '*'</code> 启动即可；
-      如果服务上开了 <code>-token</code>，在这里填同一个 token。
+      本机开发填 <code>http://localhost:8099</code>；通过域名 / 反代访问时填 <code>/ds</code>
+      （Vite 已把 <code>/ds</code> 反代到本机 8099，同源、不需要 CORS）。
+      服务上开了 <code>-token</code> 就在这里填同一个 token。
     </div>
     <el-form ref="formRef" :model="form" :rules="rules" label-width="96px" @submit.prevent>
       <el-form-item label="服务地址" prop="baseURL">

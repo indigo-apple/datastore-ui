@@ -30,6 +30,33 @@ npm run dev          # http://localhost:5199
 生产部署用 `npm run build`，把 `dist/` 丢到任意静态服务器；因为 UI 是纯前端，
 **datastore 服务必须开 CORS**（`-cors '*'` 或 `-cors https://your-ui.example.com`）。
 
+## 用域名 / 外网访问
+
+`vite.config.ts` 里已经配好两件事：
+
+```ts
+// 1. 放行域名（否则 Vite 会返回 Blocked request）
+allowedHosts: ['.zhwenxing.cn', 'localhost', '127.0.0.1']   // server 与 preview 都生效
+
+// 2. 把 /ds/* 反代到本机 datastore-server
+proxy: { '/ds': { target: 'http://127.0.0.1:8099', changeOrigin: true,
+                  rewrite: p => p.replace(/^\/ds/, '') } }
+```
+
+于是：
+
+- 浏览器直接开 `http://home.zhwenxing.cn:5199`（或你反代到 5199 的域名）
+- UI 在非 localhost 环境下**默认把服务地址设成同源 `/ds`**，不依赖外网可达的 8099、也不需要 CORS
+- 自己换域名时，改 `allowedHosts` 里的后缀（`.zhwenxing.cn` → 你的域名）即可
+
+`allowedHosts` 只影响 Vite 自带的 dev/preview 服务。如果用 nginx 托管构建产物，等价配置是：
+
+```nginx
+location / { try_files $uri /index.html; }          # SPA
+location /ds/ { proxy_pass http://127.0.0.1:8099/;  # 去掉 /ds 前缀
+                proxy_set_header Host $host; }
+```
+
 ## 功能
 
 | 页面 | 能做什么 |

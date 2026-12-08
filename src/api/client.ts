@@ -10,8 +10,14 @@ export interface ConnState {
 }
 
 export function loadConn(): ConnState {
+  const isLocal = location.hostname === 'localhost' || location.hostname === '127.0.0.1'
+  // 非 localhost 访问（例如通过域名）默认走同源反代 /ds，避免依赖外网可达的 8099 端口。
+  const auto = isLocal ? 'http://localhost:8099' : `${location.origin}/ds`
+  const saved = localStorage.getItem(LS_BASE) || ''
+  // 本机存的 localhost 地址换了域名访问后不可用，直接退回自动值
+  const baseURL = saved && !(isLocal === false && /localhost|127\.0\.0\.1/.test(saved)) ? saved : auto
   return {
-    baseURL: localStorage.getItem(LS_BASE) || 'http://localhost:8099',
+    baseURL,
     token: localStorage.getItem(LS_TOKEN) || '',
   }
 }
