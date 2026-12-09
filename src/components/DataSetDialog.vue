@@ -74,6 +74,7 @@ const HINT_PAGER =
 
 const blank = () => ({
   name: '',
+  description: '',
   source: '',
   kind: 'sql',
   sql: '',
@@ -135,6 +136,7 @@ watch(
     const d = props.dataset
     if (d) {
       form.name = d.name
+      form.description = d.description || ''
       form.source = d.source
       form.kind = (d.kind || (d.sql ? 'sql' : 'http')).toLowerCase()
       form.sql = d.sql || ''
@@ -266,6 +268,7 @@ function buildPayload(allowNoName = false): DataSetSpec | null {
 
   const payload: DataSetSpec = {
     name,
+    description: form.description.trim() || undefined,
     source: form.source,
     kind: form.kind,
     columns,
@@ -407,6 +410,9 @@ async function save() {
         <el-form ref="formRef" :model="form" :rules="rules" label-width="120px" @submit.prevent>
           <el-form-item label="名称" prop="name">
             <el-input v-model="form.name" :disabled="isEdit" placeholder="如 crm.orders" style="max-width: 280px" />
+          </el-form-item>
+          <el-form-item label="描述">
+            <el-input v-model="form.description" placeholder="这个数据集查什么、给谁用（选填）" maxlength="200" show-word-limit />
           </el-form-item>
           <el-form-item label="数据源" prop="source">
             <el-select v-model="form.source" :disabled="isEdit" placeholder="选择数据源" style="width: 280px">

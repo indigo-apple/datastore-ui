@@ -7,6 +7,8 @@ import type {
   Spec,
   TestDataSetResp,
   TestSourceResp,
+  VersionDetail,
+  VersionsResp,
 } from '../types'
 
 const LS_BASE = 'datastore.baseURL'
@@ -89,13 +91,26 @@ export async function copyText(text: string): Promise<boolean> {
   }
 }
 
+/** 历史版本相关的两类实体（对应后端 /sources 与 /datasets 前缀） */
+export type HistoryKind = 'sources' | 'datasets'
+
+/** 列表检索条件：名称子串 / 修改时间范围 / 版本号 */
+export interface ListQuery {
+  q?: string
+  since?: string
+  until?: string
+  version?: number
+  /** 仅数据集：按所属数据源过滤 */
+  source?: string
+}
+
 export const api = {
   health: () => http.get<{ ok: boolean; rev: number }>('/healthz'),
   config: () => http.get<ConfigResp>('/config'),
   configWithSecrets: () => http.get<ConfigResp>('/config?secrets=1'),
   putConfig: (spec: Spec, mode: 'merge' | 'replace') => http.put(`/config?mode=${mode}`, spec),
 
-  sources: () => http.get<{ sources: SourceSpec[] }>('/sources'),
+  sources: (params?: ListQuery) => http.get<{ sources: SourceSpec[] }>('/sources', { params }),
   putSource: (s: SourceSpec) => http.put('/sources', s),
   delSource: (name: string) => http.delete(`/sources/${encodeURIComponent(name)}`),
 
@@ -104,7 +119,7 @@ export const api = {
   /** 测一个已经保存在后端的数据源 */
   testSourceByName: (name: string) => http.post<TestSourceResp>(`/sources/${encodeURIComponent(name)}/test`),
 
-  datasets: () => http.get<{ datasets: DataSetSpec[] }>('/datasets'),
+  datasets: (params?: ListQuery) => http.get<{ datasets: DataSetSpec[] }>('/datasets', { params }),
   putDataSet: (d: DataSetSpec) => http.put('/datasets', d),
   delDataSet: (name: string) => http.delete(`/datasets/${encodeURIComponent(name)}`),
 
@@ -114,6 +129,19 @@ export const api = {
 
   query: (name: string, params: Record<string, any>, limit: number) =>
     http.post<QueryResp>(`/datasets/${encodeURIComponent(name)}/query`, { params, limit }),
+
+  /** 历史版本列表（新的在前，含删除记录） */
+  versions: (kind: HistoryKind, name: string) =>
+    http.get<VersionsResp>(`/${kind}/${encodeURIComponent(name)}/versions`),
+  /** 某个版本的完整配置 */
+  version: (kind: HistoryKind, name: string, version: number) =>
+    http.get<VersionDetail>(`/${kind}/${encodeURIComponent(name)}/versions/${version}`),
+  /** 回滚：把该版本标记为当前生效（不新增记录） */
+  restore: (kind: HistoryKind, name: string, version: number) =>
+    http.post(`/${kind}/${encodeURIComponent(name)}/versions/${version}/restore`),
+  /** 删除一条历史版本（当前生效的版本不可删） */
+  delVersion: (kind: HistoryKind, name: string, version: number) =>
+    http.delete(`/${kind}/${encodeURIComponent(name)}/versions/${version}`),
 }
 
 export default http

@@ -3,6 +3,8 @@
 export interface SourceSpec {
   name: string
   type: string
+  /** 用途说明（选填，仅展示用） */
+  description?: string
 
   // SQL 数据源结构化连接参数（mysql / postgres / clickhouse 通用，推荐）
   host?: string
@@ -34,6 +36,10 @@ export interface SourceSpec {
   client_timeout?: string
 
   secrets_masked?: boolean
+
+  /** 服务端附加：最新版本号与修改时间（列表接口返回） */
+  version?: number
+  updated_at?: string
 }
 
 export interface ColumnSpec {
@@ -84,11 +90,15 @@ export interface PagingSpec {
   max_limit?: number
   count?: string // none | auto | sql
   count_sql?: string
+  /** 分页单位：row（默认，按结果行）| group（按 nest 的父对象） */
+  unit?: string
 }
 
 export interface DataSetSpec {
   name: string
   source: string
+  /** 用途说明（选填，仅展示用） */
+  description?: string
   kind?: string
 
   sql?: string
@@ -115,6 +125,29 @@ export interface DataSetSpec {
 
   /** 服务端附加：自动发现的参数名 */
   discovered_params?: string[]
+
+  /** 服务端附加：最新版本号与修改时间（列表接口返回） */
+  version?: number
+  updated_at?: string
+}
+
+/** 一条历史版本的元信息。applied=true 表示它正是当前生效的版本。 */
+export interface VersionMeta {
+  name: string
+  version: number
+  created_at: string
+  applied: boolean
+}
+
+export interface VersionsResp {
+  name: string
+  kind: string
+  versions: VersionMeta[]
+}
+
+export interface VersionDetail extends VersionMeta {
+  kind: string
+  spec: any
 }
 
 export interface Spec {

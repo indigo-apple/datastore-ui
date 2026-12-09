@@ -23,6 +23,7 @@ const testResult = ref<TestSourceResp | null>(null)
 
 const blank = () => ({
   name: '',
+  description: '',
   type: 'mysql',
   // SQL 结构化参数（mysql / postgres / clickhouse 通用）
   host: '127.0.0.1',
@@ -134,6 +135,7 @@ watch(
     const s = props.source
     if (!s) return
     form.name = s.name
+    form.description = s.description || ''
     form.type = s.type || 'mysql'
     form.pool = s.pool || 10
     form.conn_max_life = s.conn_max_life || ''
@@ -265,6 +267,7 @@ async function save() {
   if (!ok) return
   const payload = buildPayload()
   if (!payload) return
+  payload.description = form.description.trim() || undefined
   saving.value = true
   try {
     await api.putSource(payload)
@@ -314,6 +317,10 @@ const testSummary = computed(() => {
       <el-form-item label="名称" prop="name">
         <el-input v-model="form.name" :disabled="isEdit" placeholder="如 crm / shop-api" style="max-width: 260px" />
         <span class="muted" style="margin-left: 10px; font-size: 12px">数据集通过这个名字引用</span>
+      </el-form-item>
+
+      <el-form-item label="描述">
+        <el-input v-model="form.description" placeholder="这个数据源是干什么用的（选填）" maxlength="200" show-word-limit />
       </el-form-item>
 
       <el-form-item label="类型">
