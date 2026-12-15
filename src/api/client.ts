@@ -57,9 +57,21 @@ http.interceptors.request.use((cfg) => {
   return cfg
 })
 
+// 统一响应体 {"code":0,"message":"ok","data":...}：成功时把 data 提出来，
+// 调用方直接拿业务数据（res.data = 业务数据）。
+http.interceptors.response.use((res) => {
+  const body = res.data
+  if (body && typeof body === 'object' && !Array.isArray(body) && 'code' in body && 'data' in body) {
+    if (body.code !== 0) return Promise.reject(new Error(body.message || '请求失败'))
+    res.data = body.data
+  }
+  return res
+})
+
 /** 把后端错误转成一句人话。 */
 export function errMsg(e: any): string {
   const d = e?.response?.data
+  if (d?.message) return d.message
   if (d?.error) return d.error
   if (e?.code === 'ECONNABORTED') return '请求超时（后端未响应）'
   if (e?.message === 'Network Error') return '网络不通：检查服务地址、CORS 与后端是否启动'

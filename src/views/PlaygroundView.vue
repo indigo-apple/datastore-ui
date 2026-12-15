@@ -17,6 +17,13 @@ const resultRef = ref<HTMLElement | null>(null)
 
 const current = computed(() => datasets.value.find((d) => d.name === selected.value))
 
+// 查询响应不再返回 columns，表格列从结果行里推导
+const resultColumns = computed(() => {
+  const keys = new Set<string>()
+  for (const r of res.value?.rows || []) for (const k of Object.keys(r || {})) keys.add(k)
+  return [...keys]
+})
+
 async function load() {
   try {
     datasets.value = (await api.datasets()).data.datasets || []
@@ -135,24 +142,22 @@ function onKeydown(e: KeyboardEvent) {
     <div class="page-head" style="margin-bottom: 12px">
       <h2 style="font-size: 15px">结果</h2>
       <div>
-        <el-tag size="small" type="success" effect="plain">{{ res.count }} 行</el-tag>
+        <el-tag size="small" type="success" effect="plain">{{ res.rows.length }} 行</el-tag>
         <el-tag v-if="res.total !== null && res.total !== undefined" size="small" effect="plain" style="margin-left: 8px">
           共 {{ res.total }} 条
         </el-tag>
-        <el-tag v-if="res.limit" size="small" effect="plain" style="margin-left: 8px">
-          第 {{ Math.floor((res.offset || 0) / res.limit) + 1 }} 页 · 每页 {{ res.limit }}
+        <el-tag v-if="res.page" size="small" effect="plain" style="margin-left: 8px">
+          第 {{ res.page }} 页 · 每页 {{ res.page_size }}
         </el-tag>
         <el-tag v-if="res.has_more" size="small" type="primary" effect="plain" style="margin-left: 8px">还有下一页</el-tag>
-        <el-tag size="small" type="info" effect="plain" style="margin-left: 8px">{{ res.elapsed_ms }} ms</el-tag>
         <el-tag v-if="res.truncated" size="small" type="warning" effect="plain" style="margin-left: 8px">
           已截断
         </el-tag>
-        <el-tag size="small" type="info" effect="plain" style="margin-left: 8px">rev {{ res.rev }}</el-tag>
       </div>
     </div>
     <el-table :data="res.rows" size="small" border max-height="480">
       <el-table-column
-        v-for="c in res.columns"
+        v-for="c in resultColumns"
         :key="c"
         :label="c"
         min-width="150"

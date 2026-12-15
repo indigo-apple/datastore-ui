@@ -176,17 +176,14 @@ export interface ConfigResp {
 }
 
 export interface QueryResp {
-  name: string
-  rev: number
-  columns: string[]
   rows: Record<string, any>[]
-  count: number
+  /** 当前页码（数据集声明了分页才有） */
+  page?: number
+  page_size?: number
   total?: number | null
-  limit?: number
-  offset?: number
+  total_pages?: number
   has_more?: boolean
   truncated: boolean
-  elapsed_ms: number
 }
 
 /** POST /sources/test 的返回 */
@@ -195,7 +192,6 @@ export interface TestSourceResp {
   name?: string
   type?: string
   addr?: string
-  elapsed_ms?: number
   error?: string
   detail?: string
   server_version?: string
@@ -209,12 +205,12 @@ export interface TestDataSetResp {
   columns?: string[]
   rows?: Record<string, any>[]
   count?: number
+  page?: number
+  page_size?: number
   total?: number | null
-  limit?: number
-  offset?: number
+  total_pages?: number
   has_more?: boolean
   truncated?: boolean
-  elapsed_ms?: number
   error?: string
 }
 

@@ -369,8 +369,7 @@ async function runTest() {
     runResult.value = data
     if (data.ok) ElMessage.success(
       `试跑成功：${data.count} 行` +
-        (data.total !== undefined && data.total !== null ? ` / 共 ${data.total} 条` : '') +
-        ` / ${data.elapsed_ms} ms`,
+        (data.total !== undefined && data.total !== null ? ` / 共 ${data.total} 条` : ''),
     )
     else ElMessage.error('试跑失败：' + (data.error || ''))
   } catch (e: any) {
@@ -704,8 +703,7 @@ async function save() {
           :title="
             runResult.ok
               ? `试跑成功：${runResult.count} 行` +
-                (runResult.total !== undefined && runResult.total !== null ? ` / 共 ${runResult.total} 条` : '') +
-                ` / ${runResult.elapsed_ms} ms`
+                (runResult.total !== undefined && runResult.total !== null ? ` / 共 ${runResult.total} 条` : '')
               : '试跑失败'
           "
           :description="runResult.error || ''"

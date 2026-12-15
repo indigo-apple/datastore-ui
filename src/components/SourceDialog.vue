@@ -289,7 +289,6 @@ const testSummary = computed(() => {
   if (r.server_version) bits.push((SQL_TYPE_LABELS[r.type || ''] || r.type || '') + ' ' + r.server_version)
   if (r.http_status) bits.push('HTTP ' + r.http_status)
   if (r.detail) bits.push(r.detail)
-  if (r.elapsed_ms !== undefined) bits.push(r.elapsed_ms + ' ms')
   return bits.filter(Boolean).join(' · ')
 })
 </script>
