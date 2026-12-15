@@ -104,6 +104,38 @@ export interface ListQuery {
   source?: string
 }
 
+/**
+ * 把查询参数编码成 query string 用的键值：
+ * - 数组 → 同名重复 key（后端约定重复 key = IN 列表）
+ * - 对象 → JSON 字符串；null/undefined 跳过
+ * - limit 是传输层保留参数，改名为 _limit（不与业务里叫 limit 的分页参数冲突）
+ */
+function queryParams(params: Record<string, any>, limit: number): Record<string, string | string[]> {
+  const out: Record<string, string | string[]> = {}
+  for (const [k, v] of Object.entries(params || {})) {
+    if (v === undefined || v === null) continue
+    if (Array.isArray(v)) {
+      out[k] = v.map((x) => (x !== null && typeof x === 'object' ? JSON.stringify(x) : String(x)))
+    } else if (typeof v === 'object') {
+      out[k] = JSON.stringify(v)
+    } else {
+      out[k] = String(v)
+    }
+  }
+  if (limit && limit > 0) out._limit = String(limit)
+  return out
+}
+
+/** axios 默认会把数组序列化成 a[]=1&a[]=2，后端要重复 key，这里自己拼。 */
+function serializeQuery(p: Record<string, string | string[]>): string {
+  const sp = new URLSearchParams()
+  for (const [k, v] of Object.entries(p || {})) {
+    if (Array.isArray(v)) v.forEach((x) => sp.append(k, x))
+    else sp.append(k, v)
+  }
+  return sp.toString()
+}
+
 export const api = {
   health: () => http.get<{ ok: boolean; rev: number }>('/healthz'),
   config: () => http.get<ConfigResp>('/config'),
@@ -127,8 +159,12 @@ export const api = {
   testDataSet: (dataset: DataSetSpec, params: Record<string, any>, limit: number) =>
     http.post<TestDataSetResp>('/datasets/test', { dataset, params, limit }),
 
+  /** 查询走 GET：参数放 query string，数组按同名重复 key 传，返回上限用保留参数 _limit */
   query: (name: string, params: Record<string, any>, limit: number) =>
-    http.post<QueryResp>(`/datasets/${encodeURIComponent(name)}/query`, { params, limit }),
+    http.get<QueryResp>(`/datasets/${encodeURIComponent(name)}/query`, {
+      params: queryParams(params, limit),
+      paramsSerializer: { serialize: serializeQuery },
+    }),
 
   /** 历史版本列表（新的在前，含删除记录） */
   versions: (kind: HistoryKind, name: string) =>
