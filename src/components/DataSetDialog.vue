@@ -114,6 +114,7 @@ const blank = () => ({
   timeout: '10s',
   overrun: 'truncate',
   nestText: '',
+  metaPathsText: '',
 })
 
 const form = reactive(blank())
@@ -173,6 +174,7 @@ watch(
       form.timeout = d.timeout || '10s'
       form.overrun = d.overrun || 'truncate'
       form.nestText = d.nest ? JSON.stringify(d.nest, null, 2) : ''
+      form.metaPathsText = d.meta_paths && Object.keys(d.meta_paths).length ? JSON.stringify(d.meta_paths, null, 2) : ''
       form.paging = {
         mode: d.paging?.mode || 'none',
         unit: d.paging?.unit || 'row',
@@ -310,6 +312,19 @@ function buildPayload(allowNoName = false): DataSetSpec | null {
     payload.path = form.path.trim()
     payload.records_path = form.records_path.trim() || undefined
     payload.query_tpl = form.query_tpl.trim() || undefined
+    if (form.metaPathsText.trim()) {
+      try {
+        const mp = JSON.parse(form.metaPathsText)
+        if (!mp || typeof mp !== 'object' || Array.isArray(mp)) {
+          ElMessage.error('元信息路径必须是 {"字段": "JSON 路径"} 形式的对象')
+          return null
+        }
+        payload.meta_paths = mp
+      } catch {
+        ElMessage.error('元信息路径不是合法 JSON')
+        return null
+      }
+    }
     if (form.pager.mode !== 'none') {
       payload.pager = {
         mode: form.pager.mode,
@@ -467,6 +482,19 @@ async function save() {
             </el-form-item>
             <el-form-item label="Query 模板">
               <el-input v-model="form.query_tpl" placeholder="如 status={status}&cursor={cursor}" class="sql-input" />
+            </el-form-item>
+            <el-form-item label="元信息路径">
+              <el-input
+                v-model="form.metaPathsText"
+                type="textarea"
+                :rows="4"
+                class="sql-input"
+                placeholder='如 {"total":"data.meta.count","page":"data.meta.page","page_size":"data.meta.pageSize","total_pages":"data.meta.totalPage"}'
+              />
+              <div class="hint" style="margin-top: 4px">
+                从响应根（不是每条记录）取 total / page / page_size / total_pages / has_more 等，并进查询响应的 data；
+                这些字段不再靠列定义取
+              </div>
             </el-form-item>
             <div class="hint" style="margin-left: 120px" v-text="HINT_HTTP"></div>
           </template>
