@@ -113,6 +113,8 @@ export interface DataSetSpec {
   records_path?: string
   /** 从响应根（记录数组之外）提取任意字段，例 {"total": "data.meta.count"} */
   response_fields?: Record<string, string>
+  /** 透传响应：直接把上游 JSON 作为 data 返回，不需要 columns / records_path */
+  raw_response?: boolean
   /** @deprecated 旧名，等价 response_fields */
   meta_paths?: Record<string, string>
   pager?: PagerSpec | null
@@ -180,7 +182,8 @@ export interface ConfigResp {
 }
 
 export interface QueryResp {
-  rows: Record<string, any>[]
+  /** HTTP 透传响应（raw_response）时没有 rows，data 就是上游 JSON 本身 */
+  rows?: Record<string, any>[]
   /** 当前页码（数据集声明了分页才有） */
   page?: number
   page_size?: number

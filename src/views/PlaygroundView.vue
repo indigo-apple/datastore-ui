@@ -142,7 +142,8 @@ function onKeydown(e: KeyboardEvent) {
     <div class="page-head" style="margin-bottom: 12px">
       <h2 style="font-size: 15px">结果</h2>
       <div>
-        <el-tag size="small" type="success" effect="plain">{{ res.rows.length }} 行</el-tag>
+        <el-tag v-if="res.rows" size="small" type="success" effect="plain">{{ res.rows.length }} 行</el-tag>
+        <el-tag v-if="!res.rows" size="small" type="info" effect="plain">透传响应</el-tag>
         <el-tag v-if="res.total !== null && res.total !== undefined" size="small" effect="plain" style="margin-left: 8px">
           共 {{ res.total }} 条
         </el-tag>
@@ -155,7 +156,8 @@ function onKeydown(e: KeyboardEvent) {
         </el-tag>
       </div>
     </div>
-    <el-table :data="res.rows" size="small" border max-height="480">
+    <pre v-if="!res.rows" class="sql-input mono" style="font-size: 12px; max-height: 480px; overflow: auto; margin: 0">{{ JSON.stringify(res, null, 2) }}</pre>
+    <el-table v-else :data="res.rows" size="small" border max-height="480">
       <el-table-column
         v-for="c in resultColumns"
         :key="c"
@@ -168,6 +170,6 @@ function onKeydown(e: KeyboardEvent) {
         </template>
       </el-table-column>
     </el-table>
-    <div v-if="!res.rows.length" class="empty-tip">查询成功，但没有数据（0 行）。</div>
+    <div v-if="res.rows && !res.rows.length" class="empty-tip">查询成功，但没有数据（0 行）。</div>
   </div>
 </template>

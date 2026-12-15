@@ -115,6 +115,7 @@ const blank = () => ({
   overrun: 'truncate',
   nestText: '',
   metaPathsText: '',
+  rawResponse: false,
 })
 
 const form = reactive(blank())
@@ -174,6 +175,7 @@ watch(
       form.timeout = d.timeout || '10s'
       form.overrun = d.overrun || 'truncate'
       form.nestText = d.nest ? JSON.stringify(d.nest, null, 2) : ''
+      form.rawResponse = !!d.raw_response
       const rf = d.response_fields || d.meta_paths
       form.metaPathsText = rf && Object.keys(rf).length ? JSON.stringify(rf, null, 2) : ''
       form.paging = {
@@ -243,7 +245,7 @@ function buildPayload(allowNoName = false): DataSetSpec | null {
     kind: c.kind || 'any',
     path: c.path.trim() || undefined,
   }))
-  if (!columns.length) {
+  if (!columns.length && !(form.kind === 'http' && form.rawResponse)) {
     ElMessage.warning('至少声明一列（列定义标签页）')
     tab.value = 'columns'
     return null
@@ -312,6 +314,7 @@ function buildPayload(allowNoName = false): DataSetSpec | null {
     payload.method = form.method
     payload.path = form.path.trim()
     payload.records_path = form.records_path.trim() || undefined
+    payload.raw_response = form.rawResponse || undefined
     payload.query_tpl = form.query_tpl.trim() || undefined
     if (form.metaPathsText.trim()) {
       try {
@@ -478,13 +481,19 @@ async function save() {
               </el-select>
               <el-input v-model="form.path" placeholder="/v2/products" style="margin-left: 10px" />
             </el-form-item>
-            <el-form-item label="记录路径">
+            <el-form-item label="透传响应">
+              <el-switch v-model="form.rawResponse" />
+              <span class="muted" style="margin-left: 10px; font-size: 12px">
+                开启后不解析记录：直接把上游 JSON 响应体作为查询结果的 <code>data</code> 返回（不需要列定义 / 记录路径）
+              </span>
+            </el-form-item>
+            <el-form-item v-if="!form.rawResponse" label="记录路径">
               <el-input v-model="form.records_path" placeholder="如 data.items（留空表示响应根即数组）" />
             </el-form-item>
             <el-form-item label="Query 模板">
               <el-input v-model="form.query_tpl" placeholder="如 status={status}&cursor={cursor}" class="sql-input" />
             </el-form-item>
-            <el-form-item label="响应字段">
+            <el-form-item v-if="!form.rawResponse" label="响应字段">
               <el-input
                 v-model="form.metaPathsText"
                 type="textarea"
