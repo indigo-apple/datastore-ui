@@ -111,7 +111,9 @@ export interface DataSetSpec {
   path?: string
   query_tpl?: string
   records_path?: string
-  /** 从响应根提取 total/page 等元信息，例 {"total": "data.meta.count"} */
+  /** 从响应根（记录数组之外）提取任意字段，例 {"total": "data.meta.count"} */
+  response_fields?: Record<string, string>
+  /** @deprecated 旧名，等价 response_fields */
   meta_paths?: Record<string, string>
   pager?: PagerSpec | null
 

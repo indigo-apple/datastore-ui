@@ -174,7 +174,8 @@ watch(
       form.timeout = d.timeout || '10s'
       form.overrun = d.overrun || 'truncate'
       form.nestText = d.nest ? JSON.stringify(d.nest, null, 2) : ''
-      form.metaPathsText = d.meta_paths && Object.keys(d.meta_paths).length ? JSON.stringify(d.meta_paths, null, 2) : ''
+      const rf = d.response_fields || d.meta_paths
+      form.metaPathsText = rf && Object.keys(rf).length ? JSON.stringify(rf, null, 2) : ''
       form.paging = {
         mode: d.paging?.mode || 'none',
         unit: d.paging?.unit || 'row',
@@ -316,12 +317,12 @@ function buildPayload(allowNoName = false): DataSetSpec | null {
       try {
         const mp = JSON.parse(form.metaPathsText)
         if (!mp || typeof mp !== 'object' || Array.isArray(mp)) {
-          ElMessage.error('元信息路径必须是 {"字段": "JSON 路径"} 形式的对象')
+          ElMessage.error('响应字段必须是 {"字段": "JSON 路径"} 形式的对象')
           return null
         }
-        payload.meta_paths = mp
+        payload.response_fields = mp
       } catch {
-        ElMessage.error('元信息路径不是合法 JSON')
+        ElMessage.error('响应字段不是合法 JSON')
         return null
       }
     }
@@ -483,7 +484,7 @@ async function save() {
             <el-form-item label="Query 模板">
               <el-input v-model="form.query_tpl" placeholder="如 status={status}&cursor={cursor}" class="sql-input" />
             </el-form-item>
-            <el-form-item label="元信息路径">
+            <el-form-item label="响应字段">
               <el-input
                 v-model="form.metaPathsText"
                 type="textarea"
@@ -492,8 +493,8 @@ async function save() {
                 placeholder='如 {"total":"data.meta.count","page":"data.meta.page","page_size":"data.meta.pageSize","total_pages":"data.meta.totalPage"}'
               />
               <div class="hint" style="margin-top: 4px">
-                从响应根（不是每条记录）取 total / page / page_size / total_pages / has_more 等，并进查询响应的 data；
-                这些字段不再靠列定义取
+                记录数组之外（响应根）的字段：{"输出字段名": "从响应根起算的 JSON 路径"}。
+                <code>total / page / page_size / total_pages</code> 会转成整数、<code>has_more</code> 转布尔，其余（对象/数组/标量）原样并入查询响应的 <code>data</code>
               </div>
             </el-form-item>
             <div class="hint" style="margin-left: 120px" v-text="HINT_HTTP"></div>
