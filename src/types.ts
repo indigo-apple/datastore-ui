@@ -86,6 +86,8 @@ export interface PagingSpec {
   mode?: string // none | auto | sql
   limit_param?: string
   offset_param?: string
+  /** 页码入参名（可选，1 起）；填了即可用 page 代替 offset */
+  page_param?: string
   default_limit?: number
   max_limit?: number
   count?: string // none | auto | sql

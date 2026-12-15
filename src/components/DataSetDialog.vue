@@ -63,7 +63,8 @@ const SQL_PAGING_IF = '{{if hasKey . "limit"}} LIMIT :limit OFFSET :offset {{end
 const SQL_PAGING_AUTO = 'SELECT * FROM (你的 SQL) AS _ds_page LIMIT :limit OFFSET :offset'
 
 const HINT_SQLPAGING =
-  '分页参数（limit/offset）由引擎注入：auto 模式自动包 LIMIT/OFFSET，sql 模式你自己写。' +
+  '分页参数（默认 limit/offset，可改名）由引擎注入：auto 模式自动包 LIMIT/OFFSET，SQL 里别写 LIMIT；' +
+  'sql 模式下 SQL 里写的占位符名必须和下面「参数名」一致。' +
   '总数统计走单独一条 count 查询（不是 SQL_CALC_FOUND_ROWS，PG/ClickHouse 不支持那套），' +
   'count 会自动裁掉 limit/offset，所以数的是全量而不是当页。'
 
@@ -98,6 +99,7 @@ const blank = () => ({
     unit: 'row',
     limit_param: 'limit',
     offset_param: 'offset',
+    page_param: '',
     default_limit: 20,
     max_limit: 500,
     count: 'none',
@@ -176,6 +178,7 @@ watch(
         unit: d.paging?.unit || 'row',
         limit_param: d.paging?.limit_param || 'limit',
         offset_param: d.paging?.offset_param || 'offset',
+        page_param: d.paging?.page_param || '',
         default_limit: d.paging?.default_limit || 20,
         max_limit: d.paging?.max_limit || 500,
         count: d.paging?.count || 'none',
@@ -295,6 +298,7 @@ function buildPayload(allowNoName = false): DataSetSpec | null {
         unit: form.paging.unit,
         limit_param: form.paging.limit_param.trim() || undefined,
         offset_param: form.paging.offset_param.trim() || undefined,
+        page_param: form.paging.page_param.trim() || undefined,
         default_limit: Number(form.paging.default_limit) || undefined,
         max_limit: Number(form.paging.max_limit) || undefined,
         count: form.paging.count,
@@ -612,6 +616,12 @@ async function save() {
             <el-input v-model="form.paging.limit_param" style="width: 140px" placeholder="limit" />
             <el-input v-model="form.paging.offset_param" style="width: 140px; margin-left: 10px" placeholder="offset" />
             <span class="muted" style="margin-left: 10px; font-size: 12px">前端翻页时传的同名参数</span>
+          </el-form-item>
+          <el-form-item label="页码参数（可选）">
+            <el-input v-model="form.paging.page_param" style="width: 140px" placeholder="page" />
+            <span class="muted" style="margin-left: 10px; font-size: 12px">
+              填了就可以用「第几页」入参代替 offset（从 1 开始，自动按页大小换算）；同时传了 offset 时以 offset 为准
+            </span>
           </el-form-item>
           <el-form-item label="默认 / 最大页大小">
             <el-input-number v-model="form.paging.default_limit" :min="1" :max="100000" :controls="false" style="width: 120px" />
