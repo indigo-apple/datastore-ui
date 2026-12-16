@@ -193,6 +193,33 @@ export interface QueryResp {
   truncated: boolean
 }
 
+/** OpenAPI 文档（GET /openapi.json，后端按配置自动生成） */
+export interface OpenAPIParam {
+  name: string
+  in?: string
+  required?: boolean
+  description?: string
+  schema?: Record<string, any>
+}
+
+export interface OpenAPIOperation {
+  summary?: string
+  description?: string
+  parameters?: OpenAPIParam[]
+  responses?: Record<string, any>
+  /** 后端附加的扩展字段：数据集名 / 类型（sql|http）/ 数据源名 */
+  'x-dataset-name'?: string
+  'x-dataset-kind'?: string
+  'x-dataset-source'?: string
+}
+
+export interface OpenAPIDoc {
+  openapi: string
+  info: { title: string; version: string; description?: string }
+  paths: Record<string, { get?: OpenAPIOperation }>
+  components?: Record<string, any>
+}
+
 /** POST /sources/test 的返回 */
 export interface TestSourceResp {
   ok: boolean

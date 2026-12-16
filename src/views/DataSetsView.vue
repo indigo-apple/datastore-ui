@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api, errMsg, type ListQuery } from '../api/client'
 import { bump } from '../store'
@@ -7,6 +8,7 @@ import type { DataSetSpec, SourceSpec } from '../types'
 import DataSetDialog from '../components/DataSetDialog.vue'
 import HistoryDrawer from '../components/HistoryDrawer.vue'
 
+const router = useRouter()
 const loading = ref(false)
 const rows = ref<DataSetSpec[]>([])
 const sources = ref<SourceSpec[]>([])
@@ -87,6 +89,10 @@ function duplicate(row: DataSetSpec) {
 function openHistory(row: DataSetSpec) {
   histName.value = row.name
   histOpen.value = true
+}
+
+function openDoc(row: DataSetSpec) {
+  router.push({ path: '/api-docs', query: { ds: row.name } })
 }
 
 async function remove(row: DataSetSpec) {
@@ -193,6 +199,7 @@ function fmt(t?: string): string {
         <template #default="{ row }">
           <el-button text type="primary" size="small" @click="edit(row)">编辑</el-button>
           <el-button text size="small" @click="openHistory(row)">历史</el-button>
+          <el-button text size="small" @click="openDoc(row)">文档</el-button>
           <el-button text size="small" @click="duplicate(row)">复制</el-button>
           <el-button text type="danger" size="small" @click="remove(row)">删除</el-button>
         </template>

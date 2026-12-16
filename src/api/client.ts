@@ -2,6 +2,7 @@ import axios from 'axios'
 import type {
   ConfigResp,
   DataSetSpec,
+  OpenAPIDoc,
   QueryResp,
   SourceSpec,
   Spec,
@@ -150,6 +151,8 @@ function serializeQuery(p: Record<string, string | string[]>): string {
 
 export const api = {
   health: () => http.get<{ ok: boolean; rev: number }>('/healthz'),
+  /** 按当前生效配置自动生成的 OpenAPI 文档（后端按 rev 缓存；不套统一信封） */
+  openapi: () => http.get<OpenAPIDoc>('/openapi.json'),
   config: () => http.get<ConfigResp>('/config'),
   configWithSecrets: () => http.get<ConfigResp>('/config?secrets=1'),
   putConfig: (spec: Spec, mode: 'merge' | 'replace') => http.put(`/config?mode=${mode}`, spec),

@@ -36,6 +36,7 @@ function onSaved() {
         <el-menu-item index="/sources"><el-icon><Coin /></el-icon><span>数据源</span></el-menu-item>
         <el-menu-item index="/datasets"><el-icon><Files /></el-icon><span>数据集</span></el-menu-item>
         <el-menu-item index="/playground"><el-icon><Promotion /></el-icon><span>查询测试</span></el-menu-item>
+        <el-menu-item index="/api-docs"><el-icon><Document /></el-icon><span>API 文档</span></el-menu-item>
         <el-menu-item index="/config"><el-icon><Setting /></el-icon><span>配置导入导出</span></el-menu-item>
       </el-menu>
       <div class="aside-foot">Go SDK · HTTP API</div>
