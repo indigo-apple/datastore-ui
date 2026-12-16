@@ -246,7 +246,7 @@ const rawJson = computed(() => (doc.value ? JSON.stringify(doc.value, null, 2) :
           <template #title>
             <div class="doc-title">
               <span class="mono doc-name">{{ it.name }}</span>
-              <span class="doc-summary">{{ it.summary }}</span>
+              <span v-if="it.summary && it.summary !== it.name" class="doc-summary">{{ it.summary }}</span>
               <el-tag v-if="it.kind" size="small" effect="plain" :type="it.kind === 'http' ? 'warning' : 'primary'">
                 {{ it.kind }}
               </el-tag>
