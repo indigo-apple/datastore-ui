@@ -166,11 +166,10 @@ async function copy(text: string, what: string) {
 
 function openSwagger() {
   const c = loadConn()
-  window.open(`${c.baseURL.replace(/\/+$/, '')}/docs`, '_blank')
-  if (c.token) {
-    copyText(c.token)
-    ElMessage.info('已复制 token：在新打开的 Swagger UI 页面点右上角 Authorize 粘贴即可')
-  }
+  // 新标签打不开自定义请求头，token 放 query 里由 /docs 页面注入到 Swagger UI
+  const base = c.baseURL.replace(/\/+$/, '')
+  const url = `${base}/docs${c.token ? `?token=${encodeURIComponent(c.token)}` : ''}`
+  window.open(url, '_blank')
 }
 
 function downloadJSON() {
@@ -214,7 +213,7 @@ const rawJson = computed(() => (doc.value ? JSON.stringify(doc.value, null, 2) :
     文档随数据集配置自动更新：数据集 / 参数一改，后端 rev 递增，文档缓存自动失效。
     HTTP 数据源属于透传，只给概要说明、不展开参数与字段；
     SQL 数据源会列出声明的参数、自动发现的占位符、分页参数、排序白名单，以及响应 `rows` 的列类型和分页字段。
-    点击「Swagger UI」会在新标签打开后端 <code>/docs</code> 页面（配置了 token 时会自动复制 token，点 Authorize 粘贴）。
+    点击「Swagger UI」会在新标签打开后端 <code>/docs</code> 页面，当前 token 会自动带上（无需手动点 Authorize）。
   </div>
 
   <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" style="margin-bottom: 16px" />
